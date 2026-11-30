@@ -15,7 +15,7 @@ std::vector<std::list<page*>> free_area;
 
 struct page* get_buddy(struct page* block, unsigned int order) {
     size_t idx = block - mem_map.data();
-    size_t buddy_idx = idx * (1UL << order);
+    size_t buddy_idx = idx ^ (1UL << order);
 
     if (buddy_idx >= mem_map.size()) return nullptr;
 
