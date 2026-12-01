@@ -1,10 +1,12 @@
 #include "bootloader.h"
+#include "buddy.h"
 #include "fdt.h"
 #include "sbi.h"
 #include "shell.h"
 #include "uart.h"
 
 #include <stdint.h>
+#include <stddef.h>
 
 static void print_boot_info(uint64_t hartid,
                             const void *fdt,
@@ -49,6 +51,43 @@ void start_kernel(uint64_t hartid, const void *fdt) {
         }
     }
     uart_init(uart_base);
+    buddy_init();
+
+    void *a = alloc_pages(0);
+    void *b = alloc_pages(1);
+
+    uart_puts("a: ");
+    uart_hex((unsigned long)a);
+    uart_puts("\nb: ");
+    uart_hex((unsigned long)b);
+    uart_puts("\n");
+
+    if (a != NULL && b != NULL) {
+        volatile unsigned char *pa = a;
+        volatile unsigned char *pb = b;
+
+        pa[0] = 0xAA;
+        pa[4095] = 0xAB;
+        pb[0] = 0xBB;
+        pb[8191] = 0xBC;
+
+        if (pa[0] == 0xAA && pa[4095] == 0xAB &&
+            pb[0] == 0xBB && pb[8191] == 0xBC)
+            uart_puts("RAM write/read PASS\n");
+        else
+           uart_puts("RAM write/read FAIL\n");
+    }
+
+    free_pages(a);
+    free_pages(b);
+
+    void *c = alloc_pages(10);
+
+    uart_puts("after merge, order-10 address: ");
+    uart_hex((unsigned long)c);
+    uart_puts("\n");
+
+    free_pages(c);
 
     uintptr_t initrd_start_addr;
     uintptr_t initrd_end_addr;

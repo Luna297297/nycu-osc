@@ -85,15 +85,16 @@ Arena 是真正可分配的 RAM；metadata 是記錄 RAM 使用狀態的資料�
 - [x] K2.3a: 建立 `buddy.h`／`buddy.c`、API placeholders、constants、`struct page`、`frames` 與 `free_area`，QEMU build 成功
 - [x] K2.3b1: 由使用者提供的 ELF symbols 確認：加入 metadata 後，kernel 結尾是 `0x8021df30`，沒有碰到 arena
 - [ ] K2.3b: 補齊 DTB 的完整大小，核對 DTB／initrd／relocated loader 與 arena 沒有重疊；相關 image 更新後重新確認
-- [ ] K2.4: 寫出 RAM 地址與管理資料之間的轉換函式，測試起點、最後一頁、超界與未對齊地址
+- [x] K2.4: 完成 RAM 地址與管理資料的雙向轉換，已用實際 allocation／free 測試正常路徑
+- [ ] K2.4a: 額外測試起點、最後一頁、超界與未對齊地址
 
 目前 QEMU 證據：
 
 - RAM：`[0x80000000, 0x90000000)`，由 QEMU monitor 確認。
-- 最新 kernel：`[0x80200000, 0x8021df30)`；BSS：`[0x80201ed0, 0x80219f30)`。
+- 加入 metadata 時的 kernel 紀錄（後續新增程式後需重新核對）：`[0x80200000, 0x8021df30)`；BSS：`[0x80201ed0, 0x80219f30)`。
 - 舊 loader 紀錄：搬移後 `[0x82000000, 0x82005f10)`，loader 更新後須重新核對。
 - 既有 boot log：initrd `[0x88200000, 0x88200800)`；DTB 起點 `0x8f000000`，大小待確認。
-- 最新 build 成功；`frames`／`free_area` 尚未使用的 warnings 是此階段暫時狀態，`depth` warning 來自既有 FDT 程式。
+- 使用者提供 QEMU build 成功結果，並確認後續 split log 版本測試通過；既有 FDT `depth` warning 尚未處理。
 
 ### Stage 3: 把 free blocks 串起來，建立初始狀態
 
@@ -101,24 +102,30 @@ Arena 是真正可分配的 RAM；metadata 是記錄 RAM 使用狀態的資料�
 
 - [x] K3.1: 決定在 `struct page` 裡放 `prev`／`next`，直接連到前後兩個 free-block 管理資料
 - [x] K3.1a1: 宣告 `struct page` 與每個 order 的 head array
-- [ ] K3.1a: 寫出插入頭部與移除指定 node 的 helpers，處理空 list、第一個、最後一個與唯一 node；移除後將 links 清成 NULL
-- [ ] K3.2: 在 `buddy_init()` 把所有 entries 的 order 設為 -1、refcount 設為 0、links 清空，再建立 4 個 order-10 free blocks
-- [ ] K3.2a: UART 初始化後、shell 前呼叫 `buddy_init()`；先只讓一般 kernel 初始化 allocator，避免 bootloader 也管理同一個 arena
-- [ ] K3.3: Build 並在 QEMU 檢查：order 10 有 4 個 blocks，其餘 lists 為空；插入／移除後前後連結正確
+- [x] K3.1a: 寫出插入頭部與移除指定 node 的 helpers，處理空 list、第一個、最後一個與唯一 node；移除後將 links 清成 NULL
+- [x] K3.2: 在 `buddy_init()` 把所有 entries 的 order 設為 -1、refcount 設為 0、links 清空，再建立 4 個 order-10 free blocks
+- [x] K3.2a: UART 初始化後、shell 前呼叫 `buddy_init()`，一般 QEMU kernel 初始化輸出符合預期
+- [ ] K3.2b: 在使用 self-relocating bootloader 前，限制 allocator／測試的執行角色；目前共用 `start_kernel()` 仍會呼叫它們
+- [x] K3.3: Build 並在 QEMU 確認 order 10 的四個起點為 3072、2048、1024、0，數量為 4
+- [ ] K3.3a: 額外檢查所有 orders 的數量與前後 links，包含移除中間／尾端 node 的情況
 
 List helpers 只改連結；block 的 order／使用狀態由 allocator 更新。先假設只有一個 hart 呼叫 allocator，沒有中斷或其他執行流程同時修改 lists。
 
 ### Stage 4: 實作配置與分割
 
-- [ ] K4.1: 移植 ex31：找足夠大的 block、從 list 取出、逐層切半，把另一半放回 free list；最後回傳可寫入的 RAM pointer
-- [ ] K4.2: 印出取出、split、放回與配置結果，包含 order、frame index 與 RAM 地址
-- [ ] K4.3: 用不同 orders 測試：地址對齊、不超出 arena、不重複分配；寫入不同資料，確認彼此沒有覆蓋
+- [x] K4.1: 移植 ex31：找足夠大的 block、從 list 取出、逐層切半，把另一半放回 free list；最後回傳可寫入的 RAM pointer
+- [x] K4.2: 加入 split log，印出新舊 order 與左右起點 index；使用者確認修正後測試通過
+- [ ] K4.2a: 補齊 free-list 取出／放回與 allocation 結果 logs，包含 RAM 地址
+- [x] K4.3: 驗證 order 0／1 分別回傳 `0x84c00000`／`0x84c02000`，對齊且互不重疊；各配置首尾 byte 寫入／讀回測試通過
+- [ ] K4.3a: 補其他 orders 與整體範圍／不重複分配的額外測試
 
 ### Stage 5: 實作釋放與合併
 
-- [ ] K5.1: 從回傳的 RAM pointer 找回管理資料，找 buddy，確認對方 free 且 order 相同後逐層合併
-- [ ] K5.2: 合併時更新起點，將變成內部 entry 的 order 設為 -1；最後只把合併結果放回 list 一次，印出過程
-- [ ] K5.3: 測試不同大小與釋放順序、不能合併的情況、多層合併，以及釋放後重新配置；全部歸還後恢復初始 4 個大 blocks
+- [x] K5.1: 從回傳的 RAM pointer 找回管理資料，找 buddy，確認對方 free 且 order 相同後逐層合併
+- [x] K5.2: 合併時更新起點，將變成內部 entry 的 order 設為 -1；最後只把合併結果放回 list 一次
+- [ ] K5.2a: 加入 free／merge 過程 logs
+- [x] K5.3: 使用者確認釋放 order-0 的 a 與 order-1 的 b 後，再配置 order 10 得到 `0x84c00000`，此組合併／重新配置測試通過
+- [ ] K5.3a: 補不同釋放順序與不能合併的情況，確認全部歸還後所有 lists 恢復初始狀態
 
 ### Stage 6: 讓呼叫者用 byte 大小配置，完成 demo
 
@@ -139,4 +146,4 @@ List helpers 只改連結；block 的 order／使用狀態由 allocator 更新�
 - Advanced 2：從 DTB 取得 RAM 與保留範圍，接入 ex32；整合前補 overflow 與邊界驗證。
 - Advanced 3：開機早期動態分配 metadata，取代目前的固定大小 array。
 
-目前位置：Stage 2 的完整範圍確認與地址轉換尚待完成；接著實作 Stage 3 的 free-list helpers 與初始化。
+目前位置：Stage 4 的 split log 已通過既有 QEMU 測試；下一步補 Stage 5 的 free／merge logs。完整範圍確認、額外邊界與釋放順序測試仍保留待辦。測試證據來自使用者提供的輸出與通過確認，未由助手另行執行 build／test。
