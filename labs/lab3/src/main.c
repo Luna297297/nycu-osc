@@ -44,15 +44,7 @@ static void print_boot_info(uint64_t hartid,
     uart_puts("\n");
 }
 
-void start_kernel(uint64_t hartid, const void *fdt) {
-    uintptr_t uart_base = fdt_get_uart_base(fdt);
-    if (uart_base == 0) {
-        while (1) {
-        }
-    }
-    uart_init(uart_base);
-    buddy_init();
-
+static void buddy_test(void) {
     void *a = alloc_pages(0);
     void *b = alloc_pages(1);
 
@@ -76,6 +68,8 @@ void start_kernel(uint64_t hartid, const void *fdt) {
             uart_puts("RAM write/read PASS\n");
         else
            uart_puts("RAM write/read FAIL\n");
+    } else {
+        uart_puts("RAM allocation FAIL");
     }
 
     free_pages(a);
@@ -88,6 +82,26 @@ void start_kernel(uint64_t hartid, const void *fdt) {
     uart_puts("\n");
 
     free_pages(c);
+
+    void *p = buddy_alloc(4096);
+    free_pages(p);
+
+    if (buddy_alloc(0) == NULL && buddy_alloc(4194305UL) == NULL) {
+        uart_puts("size rejection PASS\n");
+    } else {
+        uart_puts("size rejection test FAIL\n");
+    }
+}
+
+void start_kernel(uint64_t hartid, const void *fdt) {
+    uintptr_t uart_base = fdt_get_uart_base(fdt);
+    if (uart_base == 0) {
+        while (1) {
+        }
+    }
+    uart_init(uart_base);
+
+    buddy_init();
 
     uintptr_t initrd_start_addr;
     uintptr_t initrd_end_addr;
@@ -130,6 +144,8 @@ void start_kernel(uint64_t hartid, const void *fdt) {
 
         if (Status == SHELL_ACTION_LOAD) {
             bootloader_load(hartid, fdt, KERNEL_LOAD_ADDR, load_limit);
+        } else if (Status == SHELL_ACTION_BUDDY_TEST) {
+            buddy_test();
         }
     }
 }

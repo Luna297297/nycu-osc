@@ -115,7 +115,8 @@ List helpers 只改連結；block 的 order／使用狀態由 allocator 更新�
 
 - [x] K4.1: 移植 ex31：找足夠大的 block、從 list 取出、逐層切半，把另一半放回 free list；最後回傳可寫入的 RAM pointer
 - [x] K4.2: 加入 split log，印出新舊 order 與左右起點 index；使用者確認修正後測試通過
-- [ ] K4.2a: 補齊 free-list 取出／放回與 allocation 結果 logs，包含 RAM 地址
+- [x] K4.2a: 加入成功 allocation 的 RAM 地址、order、index log；使用者已提供符合預期的輸出
+- [ ] K4.2b: 若 demo 解釋需要，再補 free-list 取出／放回的獨立 logs（非進入 Basic 2 的前置條件）
 - [x] K4.3: 驗證 order 0／1 分別回傳 `0x84c00000`／`0x84c02000`，對齊且互不重疊；各配置首尾 byte 寫入／讀回測試通過
 - [ ] K4.3a: 補其他 orders 與整體範圍／不重複分配的額外測試
 
@@ -123,14 +124,15 @@ List helpers 只改連結；block 的 order／使用狀態由 allocator 更新�
 
 - [x] K5.1: 從回傳的 RAM pointer 找回管理資料，找 buddy，確認對方 free 且 order 相同後逐層合併
 - [x] K5.2: 合併時更新起點，將變成內部 entry 的 order 設為 -1；最後只把合併結果放回 list 一次
-- [ ] K5.2a: 加入 free／merge 過程 logs
+- [x] K5.2a: 加入 free／merge 過程 logs
 - [x] K5.3: 使用者確認釋放 order-0 的 a 與 order-1 的 b 後，再配置 order 10 得到 `0x84c00000`，此組合併／重新配置測試通過
 - [ ] K5.3a: 補不同釋放順序與不能合併的情況，確認全部歸還後所有 lists 恢復初始狀態
 
 ### Stage 6: 讓呼叫者用 byte 大小配置，完成 demo
 
-- [ ] K6.1: 加入接收 byte 數量的入口，安全換算需要的 pages 與 order；不能滿足的要求回傳 null pointer
-- [ ] K6.2: 加入 shell 測試入口，執行 Basic 1 demo cases，確認 logs 能解釋每次狀態變化
+- [x] K6.1: 加入接收 byte 數量的入口，安全換算需要的 pages 與 order；不能滿足的要求回傳 null pointer
+- [x] K6.2: 加入 `buddy test` shell 入口，保留 RAM 讀寫、合併後重用及大小拒絕測試；使用者確認 shell 測試通過
+- [ ] K6.2a: 最終 demo 前對照助教完整 page-allocation 測例；將先前逐次測試的 4097／8192／8193-byte 案例一起保存在測試函式
 - [ ] K6.3: 確認原有 boot／shell／initrd 功能仍正常，完成 Looking Back，再討論有必要的 refactor
 
 ### Stage 7: 在 OrangePi 驗證
@@ -146,4 +148,6 @@ List helpers 只改連結；block 的 order／使用狀態由 allocator 更新�
 - Advanced 2：從 DTB 取得 RAM 與保留範圍，接入 ex32；整合前補 overflow 與邊界驗證。
 - Advanced 3：開機早期動態分配 metadata，取代目前的固定大小 array。
 
-目前位置：Stage 4 的 split log 已通過既有 QEMU 測試；下一步補 Stage 5 的 free／merge logs。完整範圍確認、額外邊界與釋放順序測試仍保留待辦。測試證據來自使用者提供的輸出與通過確認，未由助手另行執行 build／test。
+目前里程碑：Basic 1 的 QEMU 核心實作完成，可以進入 Basic 2。使用者已驗證配置、split、RAM 首尾 byte 讀寫、free、逐層 merge、order-10 重新配置及 allocation／free／split／merge logs；另確認 byte-size 邊界案例及 shell 整合通過。此狀態不代表 OrangePi 或所有額外測試已驗收；未勾選項目保留待辦，不阻擋 Basic 2。測試證據來自使用者輸出與通過確認，助手未另行執行 build／test。
+
+進階擴充檢視：frame array／地址換算支援 O(1) lookup，雙向 list 支援 O(1) node removal；split／merge 不需線性搜尋。Advanced 2 仍須把固定 arena 改成 DTB RAM 範圍並加入 reservation；Advanced 3 仍須將靜態 frame array 改為 startup allocator 配置。Basic 2 將另外設計 page／chunk-pool 所屬資訊，沿用現有 page allocator。

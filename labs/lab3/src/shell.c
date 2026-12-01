@@ -41,6 +41,7 @@ void cmd_help() {
     uart_puts("  ls - list all files.\n");
     uart_puts("  cat - cat <filename>, find the file.\n");
     uart_puts("  load - load kernel to distinct memory address.\n");
+    uart_puts("  buddy test - test RAM allocate and free.\n");
 }
 
 void cmd_info() {
@@ -92,6 +93,8 @@ enum shell_action command_parser(char buffer[], const void *initrd_start, const 
         return SHELL_ACTION_CONTINUE;
     } else if (strcmp(buffer, "load") == 0) {
         return SHELL_ACTION_LOAD;
+    } else if (strcmp(buffer, "buddy test") == 0) {
+        return SHELL_ACTION_BUDDY_TEST;
     } else {
         uart_puts("Unknown command: ");
         uart_puts(buffer);

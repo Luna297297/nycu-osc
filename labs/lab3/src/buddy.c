@@ -149,14 +149,48 @@ void *alloc_pages(unsigned int order) {
     block->order = order;
     block->refcount = 1;
 
-    return frame_to_ptr(block - frames);
+    size_t idx = block - frames;
+    void *addr = frame_to_ptr(idx);
+
+    uart_puts("[Alloc] address ");
+    uart_hex((unsigned long)addr);
+    uart_puts(", order ");
+    uart_hex(block->order);
+    uart_puts(", index ");
+    uart_hex((unsigned long)idx);
+    uart_puts("\n");
+
+    return addr;
 }
+
+void *buddy_alloc(size_t size) {
+    if (size == 0 || size > PAGE_SIZE << MAX_ORDER) return NULL;
+
+    unsigned int order = 0;
+
+    while (order <= MAX_ORDER) {
+        if (size <= PAGE_SIZE << order) break;
+        else order++;
+    }
+
+    return alloc_pages(order);
+}
+
+
 void free_pages(void *ptr) {
     struct page *block = ptr_to_frame(ptr);
 
     if (block == NULL) return;
     if (block->order < 0 || block->order > MAX_ORDER) return;
     if (block->refcount != 1) return;
+
+    uart_puts("[Free] address ");
+    uart_hex((unsigned long)ptr);
+    uart_puts(", order ");
+    uart_hex(block->order);
+    uart_puts(", index ");
+    uart_hex((unsigned long)(block - frames));
+    uart_puts("\n");
 
     block->refcount = 0;
     int order = block->order;
@@ -178,6 +212,17 @@ void free_pages(void *ptr) {
         buddy->order = -1;
 
         order++;
+
+        uart_puts("[Merge] order ");
+        uart_hex(order - 1);
+        uart_puts(" -> ");
+        uart_hex(order);
+        uart_puts(", left index ");
+        uart_hex((unsigned long)(block - frames));
+        uart_puts(", right index ");
+        uart_hex((unsigned long)(buddy - frames));
+        uart_puts("\n");
+
         block->order = order;
         block->refcount = 0;
     }

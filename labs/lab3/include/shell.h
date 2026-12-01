@@ -4,6 +4,7 @@
 enum shell_action {
     SHELL_ACTION_CONTINUE,
     SHELL_ACTION_LOAD,
+    SHELL_ACTION_BUDDY_TEST
 };
 
 void to_buffer(char buffer[], int size);
