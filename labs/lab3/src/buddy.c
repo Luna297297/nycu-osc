@@ -15,6 +15,7 @@ struct page {
     int refcount;
     struct page *prev;
     struct page *next;
+    int pool_id;
 };
 
 static struct page frames[FRAME_COUNT];
@@ -86,6 +87,7 @@ void buddy_init(void) {
         curr->refcount = 0;
         curr->prev = NULL;
         curr->next = NULL;
+        curr->pool_id = -1;
     }
 
     for (int i = 0; i < FRAME_COUNT; i+= (1UL << MAX_ORDER)) {

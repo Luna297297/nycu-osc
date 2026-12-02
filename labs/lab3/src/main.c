@@ -1,6 +1,7 @@
 #include "bootloader.h"
 #include "buddy.h"
 #include "fdt.h"
+#include "kmalloc.h"
 #include "sbi.h"
 #include "shell.h"
 #include "uart.h"
@@ -102,6 +103,7 @@ void start_kernel(uint64_t hartid, const void *fdt) {
     uart_init(uart_base);
 
     buddy_init();
+    kmalloc_init();
 
     uintptr_t initrd_start_addr;
     uintptr_t initrd_end_addr;

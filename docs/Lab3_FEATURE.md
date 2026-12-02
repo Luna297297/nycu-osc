@@ -151,3 +151,91 @@ List helpers 只改連結；block 的 order／使用狀態由 allocator 更新�
 目前里程碑：Basic 1 的 QEMU 核心實作完成，可以進入 Basic 2。使用者已驗證配置、split、RAM 首尾 byte 讀寫、free、逐層 merge、order-10 重新配置及 allocation／free／split／merge logs；另確認 byte-size 邊界案例及 shell 整合通過。此狀態不代表 OrangePi 或所有額外測試已驗收；未勾選項目保留待辦，不阻擋 Basic 2。測試證據來自使用者輸出與通過確認，助手未另行執行 build／test。
 
 進階擴充檢視：frame array／地址換算支援 O(1) lookup，雙向 list 支援 O(1) node removal；split／merge 不需線性搜尋。Advanced 2 仍須把固定 arena 改成 DTB RAM 範圍並加入 reservation；Advanced 3 仍須將靜態 frame array 改為 startup allocator 配置。Basic 2 將另外設計 page／chunk-pool 所屬資訊，沿用現有 page allocator。
+
+## Basic Exercise 2 — Dynamic Memory Allocator
+
+目標：小物件共用一頁 RAM，避免要求幾十 bytes 卻占用整個 4 KiB page。沿用 Basic 1，不重寫 buddy 的 split／merge。
+以下拆分與 pool sizes 已由使用者確認；由使用者逐步實作，review 後自行執行 build／test。
+
+### Stage 1: 理解需求，決定管理方式
+
+- [x] D1.1: 理解 pool 管理的是真正 RAM 裡的小 chunks；buddy 仍把提供給 pool 的整頁視為已配置
+- [x] D1.2: 決定使用 16、32、64、128、256、512、1024、2048-byte pools，全部可以整除 4096
+- [x] D1.3: 理解要求大小要向上選 pool；例如 20 bytes 用 32-byte pool，33 bytes 用 64-byte pool
+- [x] D1.4: 理解 pool 沒有 free chunk 時，要多向 buddy 要一頁，不是重新初始化整個 pool
+- [x] D1.5: 決定同一頁只切成同一大小；在既有 frame metadata 加 `pool_id`，記錄該頁屬於哪個 pool
+- [x] D1.6: 決定 free chunks 用單向 list：配置取 head、釋放放回 head，不需要搜尋或移除中間 node
+- [x] D1.7: 理解 next pointer 暫存在空閒 chunk 的開頭；配置出去後，整個 chunk 都交給呼叫者使用
+- [x] D1.8: 決定初期不將空閒 pool pages 歸還 buddy；釋放 chunk 只放回 pool，避免釋放仍有其他使用者的整頁
+- [x] D1.9: 決定 1～2048 bytes 走 pools，超過 2048 bytes 交給現有 buddy byte-size 入口；0 或超過支援上限回傳 NULL
+
+### Stage 2: 開機時先準備好 8 個 pools（已完成骨架）
+
+這一步只準備管理資料，還沒有向 buddy 要 RAM，也沒有切 chunks。
+
+- [x] D2.1: 新增 `src/kmalloc.c`／`include/kmalloc.h`，讓小物件管理與 `buddy.c` 的整頁管理分開
+- [x] D2.2: 建立 `free_chunk`（next）、`chunk_pool`（chunk_size、head）及 `pools[8]`
+- [x] D2.3: 在 `kmalloc_init()` 設定 16～2048-byte sizes，各 head 清為 NULL
+- [x] D2.4: 在 `buddy.c` 的 frame metadata 加入 `pool_id`，並在 `buddy_init()` 設為 -1，表示不是 pool page
+- [x] D2.5: `main.c` 先呼叫 `buddy_init()`，再呼叫 `kmalloc_init()`；使用者已提供 QEMU build 成功結果
+- [ ] D2.6: 池子有資料後不能再次初始化，避免遺失尚在使用的 pages／chunks；測試入口不得重設 allocator
+
+### Stage 3: 收到大小要求，先選擇要走哪一條路（目前位置）
+
+實際流程從 `kmalloc(size)` 出發。例如要求 50 bytes，先選到 64-byte pool；超過 2048 bytes 就交給 buddy。
+
+- [x] D3.1: 在 `kmalloc.c` 寫好 `required_pool(required)`，找第一個放得下的 pool，回傳 `&pools[i]`；不檢查 head、不補頁
+- [ ] D3.2: 在 `kmalloc.h` 宣告 `void *kmalloc(size_t size)`，讓 header 自己 include `<stddef.h>`；在 `kmalloc.c` include `buddy.h`
+- [ ] D3.3: 在 `kmalloc()` 處理 size：0 回傳 NULL，超過 2048 呼叫 `buddy_alloc(size)`，其他呼叫 `required_pool(size)`
+- [ ] D3.4: 小額路徑先留 NULL placeholder，確認分流骨架可以編譯；此時還不能把小額配置當成已完成
+- [ ] D3.5: 接著檢查選到的 pool：head 有 chunk 就走 Stage 5，head 為 NULL 就走 Stage 4 補頁
+
+### Stage 4: Pool 空了，才向 buddy 要一頁並切割
+
+這是 `kmalloc()` 需要空間時呼叫的補頁流程。先寫呼叫者，遇到需要的 buddy 工具時才補工具，不再先跳去寫無上下文的 API。
+
+- [ ] D4.1: 在 `kmalloc.c` 寫補頁 helper，接收要補充的 pool，呼叫 `alloc_pages(0)`；拿不到 page 就回報失敗
+- [ ] D4.2: 此時才在 `buddy.h`／`buddy.c` 補「將 page 記錄為屬於某個 pool」的 API；輸入 page 起點及 pool id，不公開 `frames[]`
+- [ ] D4.3: API 確認 page 有效、已配置且 order 為 0、pool id 合法；再寫入 metadata 的 pool_id，成功／失敗結果明確
+- [ ] D4.4: 回到補頁 helper：算出 pool id 並呼叫設定 API；失敗時歸還新取得的 page，不留下半完成狀態
+- [ ] D4.5: 用 byte pointer 從 page 起點開始，每次前進 chunk_size，把每個完整 chunk 的 next 串入該 pool 的 head
+- [ ] D4.6: 不讓 chunk 跨 page；64-byte pool 一頁應產生 64 個 chunks。印出 page 地址、pool size 與新增數量
+- [ ] D4.7: Review 並編譯補頁流程；補頁完成後回到 `kmalloc()`，不要初始化或重設其他 pool
+
+### Stage 5: 從 pool 取一塊，回傳給呼叫者
+
+Pool 原本有空間，或剛補好一頁，最後都走相同的取出流程。
+
+- [ ] D5.1: 補完 `kmalloc()`：head 為 NULL 時呼叫補頁 helper；失敗就回傳 NULL
+- [ ] D5.2: 保存 head，把 head 改成該 chunk 的 next，回傳保存的 chunk RAM pointer
+- [ ] D5.3: 印出 chunk allocation log；回傳後整塊都給使用者，不能再依賴其中原本的 next
+- [ ] D5.4: 在 QEMU 測試 16／17、32／33-byte 等大小，確認選對 pool、地址對齊、不重疊且可實際讀寫
+
+### Stage 6: 呼叫者歸還 pointer，找回 pool 並放回
+
+釋放流程：pointer → 所在 page 的起點 → 查 pool_id → pool chunk 放回 head，或普通 page block 交給 buddy。
+
+- [ ] D6.1: 在 `kmalloc.h`／`kmalloc.c` 加入統一釋放入口 `kfree(ptr)`，定義有效 pointer 前提與 NULL 行為
+- [ ] D6.2: 將地址向下對齊到 page 起點；此時才在 buddy 補查詢 pool_id 的 API，無效地址要能回報失敗
+- [ ] D6.3: 查出合法 pool id 時，確認 chunk 起點／範圍，把它插回對應 head，印出 free log；不釋放整頁
+- [ ] D6.4: 確認是普通 buddy allocation 時，將原始 pointer 交給 `free_pages()`；分清「不是 pool page」與「無效地址」
+- [ ] D6.5: Review pool_id 的生命週期，讓普通 buddy allocations 不會殘留舊 pool 標記；首版 pool pages 持續由 pools 持有
+- [ ] D6.6: 驗證釋放後可重用，同頁其他 chunks 的資料不受影響；不以使用者可覆寫的 next 判斷是否已配置
+
+### Stage 7: 接到 shell，驗證整條流程
+
+- [ ] D7.1: 加入 shell 測試入口，用 `kmalloc()`／`kfree()` 測試，不重新初始化 allocator；保留原有 buddy regression
+- [ ] D7.2: 連續配置 100 個 128-byte chunks，確認單頁 32 個用完後會補頁，各配置互不重疊
+- [ ] D7.3: 測試 chunk 重用、混合大小、2048／2049／4096-byte 分流、零大小與超過支援上限的要求
+- [ ] D7.4: 對照官方 demo cases，統一使用同一組高層 allocation／free API，測試結束後歸還各物件，能重複執行
+- [ ] D7.5: 確認 boot／shell／initrd 與 buddy 功能正常；新增 metadata 後重查 kernel footprint
+
+### Stage 8: 回顧、必要整理與 OrangePi
+
+- [ ] D8.1: Looking Back：解釋選 pool、補頁、配置、釋放，以及 page 與 pool 的所屬關係
+- [ ] D8.2: 測試通過後，再處理真正影響閱讀／維護的 refactor，記錄未解問題
+- [ ] D8.3: Basic 1 的 OrangePi arena／平台驗證完成後，再測板端 chunks 與既有功能
+
+目前位置：Stage 2 的管理資料與初始化已建立並編譯成功，Stage 3 的選 pool helper 已完成；下一步是 D3.2～D3.4，先寫 `kmalloc()` 接收大小並分流的骨架。之後嚴格依「選 pool → 空了補頁 → 取 chunk → 釋放」順序前進。
+
+原則：每個新 helper 先說明誰會呼叫、在流程哪一段、輸入與回傳值，再開始寫。整頁回收、double-free 偵測與並行保護不混入首版；Advanced 1／2／3 仍依前述順序另行驗收。
