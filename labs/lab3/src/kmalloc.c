@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include "buddy.h"
 #include "kmalloc.h"
+#include "uart.h"
 
 struct free_chunk {
     struct free_chunk *next;
@@ -66,6 +67,16 @@ void *kmalloc(size_t size) {
     struct free_chunk *chunk = pool->head;
     pool->head = chunk->next;
 
+    uart_puts("[Chunk alloc] address ");
+    uart_hex((unsigned long)chunk);
+    uart_puts(", pool ");
+    uart_hex((unsigned long)(pool - pools));
+    uart_puts(", requested bytes ");
+    uart_hex((unsigned long)size);
+    uart_puts(", chunk bytes ");
+    uart_hex((unsigned long)pool->chunk_size);
+    uart_puts("\n");
+
     return chunk;
 }
 
@@ -89,6 +100,14 @@ void kfree(void *ptr) {
 
     chunk->next = pools[pool_id].head;
     pools[pool_id].head = chunk;
+
+    uart_puts("[Chunk free] address ");
+    uart_hex((unsigned long)ptr);
+    uart_puts(", pool ");
+    uart_hex((unsigned long)pool_id);
+    uart_puts(", chunk bytes ");
+    uart_hex((unsigned long)pools[pool_id].chunk_size);
+    uart_puts("\n");
 
     return;
 }

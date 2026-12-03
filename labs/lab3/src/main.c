@@ -143,6 +143,58 @@ static void chunk_reuse_test(void) {
         kfree(y);
 }
 
+static void test_alloc_1(void) {
+    /* Current buddy limit: 4096 bytes * 2^10. */
+    const size_t MAX_ALLOC_SIZE = 4096UL << 10;
+
+    uart_puts("Testing memory allocation...\n");
+    char *ptr1 = (char *)kmalloc(4000);
+    char *ptr2 = (char *)kmalloc(8000);
+    char *ptr3 = (char *)kmalloc(4000);
+    char *ptr4 = (char *)kmalloc(4000);
+
+    kfree(ptr1);
+    kfree(ptr2);
+    kfree(ptr3);
+    kfree(ptr4);
+
+    /* Test kmalloc */
+    uart_puts("Testing dynamic allocator...\n");
+    char *kmem_ptr1 = (char *)kmalloc(16);
+    char *kmem_ptr2 = (char *)kmalloc(32);
+    char *kmem_ptr3 = (char *)kmalloc(64);
+    char *kmem_ptr4 = (char *)kmalloc(128);
+
+    kfree(kmem_ptr1);
+    kfree(kmem_ptr2);
+    kfree(kmem_ptr3);
+    kfree(kmem_ptr4);
+
+    char *kmem_ptr5 = (char *)kmalloc(16);
+    char *kmem_ptr6 = (char *)kmalloc(32);
+
+    kfree(kmem_ptr5);
+    kfree(kmem_ptr6);
+
+    // Test allocate new page if the cache is not enough
+    void *kmem_ptr[102];
+    for (int i = 0; i < 100; i++) {
+        kmem_ptr[i] = (char *)kmalloc(128);
+    }
+    for (int i = 0; i < 100; i++) {
+        kfree(kmem_ptr[i]);
+    }
+
+    // Test exceeding the maximum size
+    char *kmem_ptr7 = (char *)kmalloc(MAX_ALLOC_SIZE + 1);
+    if (kmem_ptr7 == NULL) {
+        uart_puts("Allocation failed as expected for size > MAX_ALLOC_SIZE\n");
+    } else {
+        uart_puts("Unexpected allocation success for size > MAX_ALLOC_SIZE\n");
+        kfree(kmem_ptr7);
+    }
+}
+
 void start_kernel(uint64_t hartid, const void *fdt) {
     uintptr_t uart_base = fdt_get_uart_base(fdt);
     if (uart_base == 0) {
@@ -155,6 +207,7 @@ void start_kernel(uint64_t hartid, const void *fdt) {
     kmalloc_init();
 
     chunk_reuse_test();
+    test_alloc_1();
 
     uintptr_t initrd_start_addr;
     uintptr_t initrd_end_addr;
