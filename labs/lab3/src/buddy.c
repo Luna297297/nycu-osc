@@ -231,3 +231,31 @@ void free_pages(void *ptr) {
 
     free_list_add(order,block);
 }
+
+int buddy_set_pool(void *page_ptr, int pool_id) {
+    struct page *frame_meta = ptr_to_frame(page_ptr); //指向 &Frame[i]
+
+    if (frame_meta == NULL) return -1;
+    if (frame_meta->order != 0 || frame_meta->refcount != 1) return -1;
+    if (pool_id < 0 || pool_id > 7) return -1;
+
+    frame_meta->pool_id = pool_id;
+
+    return 0;
+}
+
+int buddy_get_pool(void *page_ptr) {
+    struct page *frame_meta = ptr_to_frame(page_ptr);
+    if (frame_meta == NULL) return -2;
+
+    // allocation state check
+    int order = frame_meta->order;
+    if (order < 0 || order > MAX_ORDER || frame_meta->refcount != 1) return -2;
+
+    // id check
+    int id = frame_meta->pool_id;
+    if (id == -1) return -1;
+    if (id >= 0 && id <= 7 && order == 0) return id;
+
+    return -2;
+}

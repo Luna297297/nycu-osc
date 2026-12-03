@@ -94,6 +94,55 @@ static void buddy_test(void) {
     }
 }
 
+static void chunk_reuse_test(void) {
+    void *x = kmalloc(50);
+    void *y = kmalloc(50);
+
+    if (x == NULL || y == NULL || x == y) {
+        uart_puts("[Chunk test] allocation FAIL\n");
+        kfree(x);
+        if (y != x)
+            kfree(y);
+        return;
+    }
+
+    volatile unsigned char *x_bytes = x;
+    volatile unsigned char *y_bytes = y;
+    for (size_t i = 0; i < 50; i++) {
+        x_bytes[i] = 0xAA;
+        y_bytes[i] = 0xBB;
+    }
+
+    uintptr_t old_x_addr = (uintptr_t)x;
+    kfree(x);
+    void *z = kmalloc(50);
+
+    uart_puts("[Chunk test] old x: ");
+    uart_hex((unsigned long)old_x_addr);
+    uart_puts(", z: ");
+    uart_hex((unsigned long)z);
+    uart_puts("\n");
+
+    int passed = z != NULL && (uintptr_t)z == old_x_addr;
+    if (z != NULL) {
+        volatile unsigned char *z_bytes = z;
+        for (size_t i = 0; i < 50; i++)
+            z_bytes[i] = 0xCC;
+
+        for (size_t i = 0; i < 50; i++) {
+            if (z_bytes[i] != 0xCC || y_bytes[i] != 0xBB)
+                passed = 0;
+        }
+    }
+
+    uart_puts(passed ? "[Chunk test] reuse and isolation PASS\n"
+                     : "[Chunk test] reuse and isolation FAIL\n");
+
+    kfree(z);
+    if (y != z)
+        kfree(y);
+}
+
 void start_kernel(uint64_t hartid, const void *fdt) {
     uintptr_t uart_base = fdt_get_uart_base(fdt);
     if (uart_base == 0) {
@@ -104,6 +153,8 @@ void start_kernel(uint64_t hartid, const void *fdt) {
 
     buddy_init();
     kmalloc_init();
+
+    chunk_reuse_test();
 
     uintptr_t initrd_start_addr;
     uintptr_t initrd_end_addr;
@@ -151,4 +202,3 @@ void start_kernel(uint64_t hartid, const void *fdt) {
         }
     }
 }
-
