@@ -203,6 +203,21 @@ void start_kernel(uint64_t hartid, const void *fdt) {
     }
     uart_init(uart_base);
 
+    uintptr_t ram_base;
+    size_t ram_size;
+
+    if (fdt_get_memory_range(fdt, &ram_base, &ram_size) < 0) {
+        uart_puts("Failed to get RAM range.\n");
+        while (1) {
+        }
+    }
+
+    uart_puts("RAM base: ");
+    uart_hex((unsigned long)ram_base);
+    uart_puts("\nRAM size: ");
+    uart_hex((unsigned long)ram_size);
+    uart_puts("\n");
+
     buddy_init();
     kmalloc_init();
 

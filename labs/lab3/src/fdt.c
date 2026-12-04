@@ -12,7 +12,7 @@ static int path_match(const char *cur, const char *tar) {
             }
             continue;
         }
-        
+
         if (*c != *t) {
             return 0;
         }
@@ -20,7 +20,7 @@ static int path_match(const char *cur, const char *tar) {
         if (*c == '\0') {
             return 1;
         }
-        
+
         c++;
         t++;
     }
@@ -65,7 +65,7 @@ int fdt_path_offset(const void* fdt, const char* path) {
     // Validate Magic Number
     uint32_t magic = bswap32(header->magic);
     if (magic != 0xd00dfeed) {
-        return -1; 
+        return -1;
     }
 
     // Get the addr of structure block
@@ -77,7 +77,7 @@ int fdt_path_offset(const void* fdt, const char* path) {
     char cur_path[MAX_PATH_LEN];
     cur_path[0] = '\0';
     int idx = 0;
-    
+
     while (1) {
         const char *token_pos = p;
         // Used to calculate node offset when a matching path is found.
@@ -97,7 +97,7 @@ int fdt_path_offset(const void* fdt, const char* path) {
             case FDT_BEGIN_NODE : {
                 const char *node_name = p;
                 const char *name = node_name;
-                
+
                 if (*node_name) {
                     cur_path[idx++] = '/';
                 }
@@ -106,7 +106,7 @@ int fdt_path_offset(const void* fdt, const char* path) {
                     cur_path[idx++] = *name++;
                 }
                 cur_path[idx] = '\0';
-                
+
                 if (path_match(cur_path, path)) {
                     return (int)(token_pos - struct_base);
                 }
@@ -117,9 +117,9 @@ int fdt_path_offset(const void* fdt, const char* path) {
 
                 break;
             }
-            
+
             case FDT_END_NODE: {
-                
+
                 while(idx > 0) {
                     idx--;
 
@@ -130,7 +130,7 @@ int fdt_path_offset(const void* fdt, const char* path) {
                 }
                 break;
             }
-            
+
             case FDT_PROP: {
                 const struct fdt_property *prop = (const struct fdt_property *)p;
                 uint32_t len = bswap32(prop->len);
@@ -157,17 +157,17 @@ const void* fdt_getprop(const void* fdt,
                         const char* name,
                         int* lenp) {
     const struct fdt_header *header = fdt;
-    
+
     uint32_t struct_offset = bswap32(header->off_dt_struct);
     const char *struct_base = (const char*)fdt + struct_offset;
-    
+
     uint32_t strings_offset = bswap32(header->off_dt_strings);
     const char *strings_base = (const char *)fdt + strings_offset;
 
     const char *node = struct_base + nodeoffset;
     const char *p = node;
-    
-   
+
+
     p += sizeof(uint32_t); // skip FDT_BEGIN_NODE
 
     const char *node_name = p; // now p points to node name
@@ -178,8 +178,8 @@ const void* fdt_getprop(const void* fdt,
         node_name++;
     }
     p += idx + 1;
-    p = align_up(p, 4); 
-    
+    p = align_up(p, 4);
+
     while (1) {
         uint32_t token = bswap32(*(const uint32_t *)p);
         p += sizeof(uint32_t);
@@ -188,7 +188,7 @@ const void* fdt_getprop(const void* fdt,
             case FDT_END_NODE: {
                 return NULL;
             }
-            
+
             case FDT_PROP: {
                 const struct fdt_property *prop = (const struct fdt_property *)p;
                 uint32_t nameoff = bswap32(prop -> nameoff);
@@ -242,9 +242,8 @@ int fdt_get_initrd_range(const void *fdt,
                         uintptr_t *end) {
     if (start == NULL || end == NULL)
     return -1;
-    
+
     int offset = fdt_path_offset(fdt, "/chosen");
-    
     if (offset < 0) return -1; // chosen node not found
 
     int start_len = 0;
@@ -265,4 +264,65 @@ int fdt_get_initrd_range(const void *fdt,
     *end = parsed_end;
 
     return 0;
+}
+
+int fdt_get_memory_range(const void *fdt, uintptr_t *base, size_t *size) {
+    if (fdt == NULL) return -1;
+    if (base == NULL || size == NULL) return -1;
+
+    int root_offset = fdt_path_offset(fdt, "");
+    if (root_offset < 0) return -1;
+
+    int addr_len = 0;
+    const void *addr_prop = fdt_getprop(fdt, root_offset, "#address-cells", &addr_len);
+
+    int size_len = 0;
+    const void *size_prop = fdt_getprop(fdt, root_offset, "#size-cells", &size_len);
+
+    uint32_t address_cells = 2;
+    uint32_t size_cells = 1;
+
+    if (addr_prop != NULL) {
+        if (addr_len != sizeof(uint32_t)) return -1;
+        address_cells = bswap32(*(const uint32_t*)addr_prop);
+    }
+
+    if (size_prop != NULL) {
+        if (size_len != sizeof(uint32_t)) return -1;
+        size_cells = bswap32(*(const uint32_t*)size_prop);
+    }
+
+    if (address_cells != 1 && address_cells != 2) return -1;
+    if (size_cells != 1 && size_cells != 2) return -1;
+
+    int mem_offset = fdt_path_offset(fdt, "/memory");
+    if (mem_offset < 0) return -1;
+
+    int reg_len = 0;
+    const void *reg_prop = fdt_getprop(fdt, mem_offset, "reg", &reg_len);
+
+    if (reg_prop == NULL) return -1;
+
+    size_t addr_bytes = address_cells * sizeof(uint32_t);
+    size_t size_bytes = size_cells * sizeof(uint32_t);
+    size_t entry_bytes = addr_bytes + size_bytes;
+
+    if (reg_len < 0 || (size_t)reg_len < entry_bytes || (size_t)reg_len % entry_bytes != 0) return -1;
+
+    const char *reg = reg_prop;
+
+    uintptr_t parsed_base;
+    if (parse_address(reg, addr_bytes, &parsed_base) < 0) return -1;
+
+    uintptr_t parsed_size;
+    if (parse_address(reg + addr_bytes, size_bytes, &parsed_size) < 0) return -1;
+
+    if (parsed_size == 0) return -1;
+    if (parsed_size > UINTPTR_MAX - parsed_base) return -1;
+
+    *base = parsed_base;
+    *size = parsed_size;
+
+    return 0;
+
 }

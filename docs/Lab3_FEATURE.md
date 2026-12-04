@@ -246,3 +246,78 @@ Pool 原本有空間，或剛補好一頁，最後都走相同的取出流程。
 驗證紀錄（2026-12-03）：經使用者授權，助手實際執行 QEMU build／boot，僅有既有 FDT depth warning。重用／資料隔離 PASS；官方測例大額配置／釋放正常；106 筆 chunk allocations 與 frees 的地址及次數相符；最後 100 筆 128-byte allocations 有 100 個不同且對齊的地址，分布在 4 個 pages；超過上限正確拒絕，無 FAIL／Unexpected 訊息，最後進入 shell。完整執行紀錄暫存於 `/tmp/nycu-lab3-basic2-qemu.log`（不隨 Git 保存）；尚未驗證本次 boot 後的 ls／cat 與最新 kernel footprint。
 
 原則：每個新 helper 先說明誰會呼叫、在流程哪一段、輸入與回傳值，再開始寫。整頁回收、double-free 偵測與並行保護不混入首版；Advanced 1／2／3 仍依前述順序另行驗收。
+
+## Advanced Exercise 2 — Reserved Memory
+
+目標：不再依賴 Basic 的固定安全 arena。開機時先從 DTB 得知 RAM 範圍，排除已占用的區域，才讓 buddy／chunk allocator 開始配置。
+以下六階段 roadmap 已由使用者核准。採 QEMU-first，先只管理第一個 RAM region；每階段先理解、拆分、設計，再由使用者實作與測試。沿用既有 FDT、buddy 與 ex32，不重寫正常運作的 split／merge，也不重考已理解的 overlap 概念。
+
+### Stage 1: 先從 DTB 讀出 RAM 在哪裡，不改 allocator
+
+目的：先確認硬體提供的 RAM 起點與大小，避免一邊改 parser、一邊改配置器而難以除錯。依賴既有 FDT parser。
+
+- [x] R1.1: 完成唯讀稽核：官方規格、目前 Lab3 FDT／buddy／boot flow、linker symbols 與 ex32
+- [x] R1.2: 使用者核准六階段 roadmap
+- [x] R1.3: 理解 RAM 範圍與可配置範圍的差別，以及 memory node 的 `reg` 如何表示起點／大小
+- [x] R1.4: 在 `fdt.c`／`fdt.h` 設計並實作第一個 RAM region 的查詢，確認 node 尋找方式、父層 address／size cells 與 big-endian 解析
+- [x] R1.5: 檢查 property 長度、零大小、地址加法 overflow 與失敗回報；不直接套用 UART 專用的固定 reg 格式
+- [x] R1.6: 在 boot flow 印出查得的 RAM 範圍，仍沿用目前 Basic arena；編譯並對照 QEMU memory map，板端資料留待 Stage 6 核對
+
+### Stage 2: 列出 RAM 裡哪些區域不能被分配
+
+目的：建立一份保留範圍清單，所有地址都有來源，先印出再接入 allocator。依賴 Stage 1、既有 initrd 查詢與 linker symbols。
+
+- [ ] R2.1: 確立共同範圍表示與小型收集介面，定義容量、重複／重疊、零長度及 overflow 的處理；收集失敗不能繼續啟用 allocator
+- [ ] R2.2: 用 runtime DTB pointer 加上 header 的 `totalsize` 取得 DTB 全部範圍，處理 endian 與基本邊界檢查
+- [ ] R2.3: 使用 linker symbols 取得目前 kernel 的完整 runtime 範圍，包含 image、BSS 中的 metadata 與 stack，不只到 `__image_end`
+- [ ] R2.4: 沿用 `/chosen` 的 initrd start／end 查詢，不 hardcode initrd 地址
+- [ ] R2.5: 擴充必要的 FDT 走訪能力，列舉 `/reserved-memory` children 的範圍，檢查 cells、reg 與 address translation 前提
+- [ ] R2.6: 讀取 DTB memory reservation map，確認 firmware／OpenSBI 等仍存活的區域已涵蓋；未出現在資料裡的占用區必須另以證據確認
+- [ ] R2.7: 釐清直接 QEMU boot 與 UART upload 兩條路徑；若 relocated loader／相關 boot 資料仍須存活，記錄其實際完整範圍
+- [ ] R2.8: 印出每個保留區的用途、起點與結尾，對照既有 boot log／ELF／DTB；範圍先收集，尚不開放整段 RAM 配置
+
+### Stage 3: 把 ex32 的排除演算法接到 C buddy
+
+目的：把指定區間從可用 blocks 中排除，保護所有相交 pages。依賴 Stage 2 的範圍表示與既有雙向 free lists。
+
+- [ ] R3.1: 設計 `memory_reserve` API 與初始化專用的呼叫限制；區分 reserved、allocated、free 與內部 metadata entry
+- [ ] R3.2: 補上 ex32 尚缺的零長度、overflow、管理範圍交集與整頁向外對齊；先取交集再換算相對於 RAM base 的 frame indices
+- [ ] R3.3: 移植三種判斷：不相交保持原樣、完全包含移出 free list 並標記 reserved、部分重疊切成下一層 blocks
+- [ ] R3.4: 移除 node 前保存下一個 pointer；維持雙向 links、order／pool_id 與 reserved metadata 一致，order 0 不再 split
+- [ ] R3.5: 在初始化測試階段檢查不對齊、整塊、部分重疊、重複與範圍外 reservation；這些測試不覆寫真正已占用的 RAM
+- [ ] R3.6: 加入 reservation logs，驗證剩餘 free blocks 均不與保留範圍相交；此時仍不允許一般 allocation 穿插在 reservation 途中
+
+### Stage 4: 讓 buddy 使用 runtime RAM 範圍與 page 數
+
+目的：移除固定 arena 的依賴，避免 DTB 回報比 4096 frames 更多時寫出 metadata array。依賴 Stage 1 與 Stage 3。
+
+- [ ] R4.1: 設計 runtime base／end／page_count 與 metadata 容量檢查；本階段可先用有明確上限的靜態 storage，不能默默截斷成另一段 hardcoded arena
+- [ ] R4.2: 依 QEMU／OrangePi 第一段 RAM 需求決定暫時 metadata 容量，檢查擴大 BSS 後 kernel／relocation footprint；容量不足就安全停止
+- [ ] R4.3: 地址轉換、buddy index 邊界、pool 查詢與初始化改用 runtime 資料，保留 O(1) metadata lookup
+- [ ] R4.4: 只納入完整 pages；初始 free blocks 處理尾端不足 `MAX_ORDER` 的情況，維持 buddy 的 index 對齊規則
+- [ ] R4.5: 驗證 runtime mapping 的起點／結尾、metadata 不越界、不同 order 配置與合併；不使用舊固定地址當唯一成功條件
+
+### Stage 5: 按安全順序接入 boot flow，再做 QEMU regression
+
+目的：確保 allocator 交給其他程式使用前，保留區域已全部排除。依賴 Stage 2～4。
+
+- [ ] R5.1: 調整 `main.c`：UART ready → 查 RAM／收集保留範圍 → 準備 buddy metadata／lists 並套用 reservation → buddy ready → 初始化 pools → 測試／shell
+- [ ] R5.2: 初始化中可以暫建 lists，但只能由初始化程式使用；全部 reservations 成功後才開放 allocation，任何錯誤不得退回不安全的配置流程
+- [ ] R5.3: 保護當前 metadata、stack 與 firmware；不在準備 reservation 時使用尚未 ready 的 buddy／kmalloc
+- [ ] R5.4: 限制 resident bootloader 與一般 kernel 的 allocator 初始化角色，避免兩個角色誤管同一段 RAM
+- [ ] R5.5: 執行 Basic 1／2 既有測例、保留區不相交檢查及 boot／shell／ls／cat regression；記錄實際結果
+- [ ] R5.6: 更新最新 ELF runtime footprint 與 RAM／保留區 map，確認 allocation 不覆寫 DTB、initrd、kernel、metadata 或 firmware
+
+### Stage 6: OrangePi 與 relocation／upload 流程驗證
+
+目的：確認 runtime memory layout 能在實體板與兩種 boot 路徑安全運作。依賴 QEMU 整合通過及板端實際資料。
+
+- [ ] R6.1: 取得並確認實際 runtime DTB 的 RAM／reserved-memory／reservation map；不能只把 Lab2 FIT 的預設地址當成板端執行證據
+- [ ] R6.2: 補齊 Lab3 所需板端 build／FIT／載入配置，核對 kernel、relocated loader、DTB、initrd 與其他仍存活資料的完整範圍
+- [ ] R6.3: 在板端驗證 reservation logs、配置結果不與保留區相交，以及 buddy／chunk 的配置、寫入、釋放
+- [ ] R6.4: Regression boot、shell、initrd／CPIO 與 UART upload；相關硬體操作由使用者執行並提供結果
+- [ ] R6.5: Looking Back：解釋各保留範圍的來源、初始化順序、page rounding、一個 failure mode 與除錯方式；驗證後才做必要 refactor
+
+目前位置：Stage 1 的 QEMU RAM discovery 已完成。使用者確認 build／runtime 通過，讀得 base `0x80000000`、size `0x10000000`，與先前 QEMU memory map 一致；buddy 仍使用 Basic 固定 arena。下一步 Stage 2 先取得 DTB blob 範圍。R1.5 的檢查已實作並 review，但 malformed properties／overflow 分支尚未逐項執行測試；本 checkpoint 未由助手另行執行 build／test。
+
+與 Advanced 3 的界線：本階段先保護並使用有容量檢查的靜態 metadata；下一階段才由 startup allocator 動態配置 frame array，並將其占用空間列為不可配置區域。既有 split／merge 與 pool API 盡量沿用。

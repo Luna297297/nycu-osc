@@ -46,4 +46,8 @@ int fdt_get_initrd_range(const void *fdt,
                         uintptr_t *start,
                         uintptr_t *end);
 
+int fdt_get_memory_range(const void *fdt,
+                         uintptr_t *base,
+                         size_t *size);
+
 #endif
