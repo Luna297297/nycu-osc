@@ -50,4 +50,8 @@ int fdt_get_memory_range(const void *fdt,
                          uintptr_t *base,
                          size_t *size);
 
+int fdt_get_blob_range(const void *fdt,
+                       uintptr_t *base,
+                       size_t *size);
+
 #endif

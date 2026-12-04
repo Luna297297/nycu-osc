@@ -218,11 +218,32 @@ void start_kernel(uint64_t hartid, const void *fdt) {
     uart_hex((unsigned long)ram_size);
     uart_puts("\n");
 
-    buddy_init();
-    kmalloc_init();
+    uintptr_t dtb_base;
+    size_t dtb_size;
 
-    chunk_reuse_test();
-    test_alloc_1();
+    if (fdt_get_blob_range(fdt, &dtb_base, &dtb_size) < 0) {
+        uart_puts("Failed to get DTB range.\n");
+        while (1) {
+        }
+    }
+
+    uart_puts("DTB base: ");
+    uart_hex((unsigned long)dtb_base);
+    uart_puts("\nDTB size: ");
+    uart_hex((unsigned long)dtb_size);
+    uart_puts("\n");
+
+    extern char __image_start[];
+    extern char __runtime_end[];
+
+    uintptr_t kernel_start = (uintptr_t)__image_start;
+    uintptr_t kernel_end = (uintptr_t)__runtime_end;
+
+    uart_puts("Kernel Start Addr: ");
+    uart_hex((unsigned long)kernel_start);
+    uart_puts("\nKernel End Addr: ");
+    uart_hex((unsigned long)kernel_end);
+    uart_puts("\n");
 
     uintptr_t initrd_start_addr;
     uintptr_t initrd_end_addr;
@@ -233,6 +254,12 @@ void start_kernel(uint64_t hartid, const void *fdt) {
         while (1) {
         }
     }
+
+    buddy_init();
+    kmalloc_init();
+
+    chunk_reuse_test();
+    test_alloc_1();
 
     uintptr_t load_limit = (uintptr_t)fdt;
     if (initrd_start_addr < load_limit) {

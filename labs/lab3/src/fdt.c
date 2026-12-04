@@ -324,5 +324,24 @@ int fdt_get_memory_range(const void *fdt, uintptr_t *base, size_t *size) {
     *size = parsed_size;
 
     return 0;
+}
 
+int fdt_get_blob_range(const void *fdt, uintptr_t *base, size_t *size) {
+    if (fdt == NULL) return -1;
+    if (base == NULL || size == NULL) return -1;
+
+    const struct fdt_header *header = fdt;
+
+    uintptr_t blob_base = (uintptr_t)fdt;
+    uint32_t blob_size = bswap32(header->totalsize);
+    uint32_t blob_magic = bswap32(header->magic);
+
+    if (blob_magic != 0xd00dfeedU) return -1;
+    if (blob_size < sizeof(struct fdt_header)) return -1;
+    if (blob_size > UINTPTR_MAX - blob_base) return -1;
+
+    *base = blob_base;
+    *size = blob_size;
+
+    return 0;
 }
