@@ -1,3 +1,5 @@
+#include <limits.h>
+
 #include "fdt.h"
 #include "string.h"
 
@@ -344,4 +346,99 @@ int fdt_get_blob_range(const void *fdt, uintptr_t *base, size_t *size) {
     *size = blob_size;
 
     return 0;
+}
+
+int fdt_first_subnode(const void *fdt, int parent_offset) {
+    // -1: no child; -2: invalid input or format.
+    if (fdt == NULL || parent_offset < 0) return -2;
+    const struct fdt_header *header = fdt;
+
+    uint32_t magic = bswap32(header->magic);
+    if (magic != 0xd00dfeedU) return -2;
+
+    size_t total_size = bswap32(header->totalsize);
+    size_t struct_offset = bswap32(header->off_dt_struct);
+    size_t struct_size = bswap32(header->size_dt_struct);
+
+    if (total_size < sizeof(struct fdt_header)) return -2;
+    if (struct_offset < sizeof(struct fdt_header) ||
+        struct_offset % sizeof(uint32_t) != 0) return -2;
+    if (struct_offset > total_size ||
+        struct_size > total_size - struct_offset) return -2;
+
+    // Validate the offset before forming the parent pointer.
+    size_t offset = (size_t)parent_offset;
+    if (offset % sizeof(uint32_t) != 0 || offset > struct_size ||
+        struct_size - offset < sizeof(uint32_t)) return -2;
+
+    const char *struct_base = (const char *)fdt + struct_offset;
+    const char *struct_end = struct_base + struct_size;
+    const char *p = struct_base + offset;
+
+    // Skip the parent's BEGIN_NODE, name, terminating NUL and padding.
+    uint32_t parent_token = bswap32(*(const uint32_t *)p);
+    if (parent_token != FDT_BEGIN_NODE) return -2;
+    p += sizeof(uint32_t);
+
+    while (p < struct_end && *p != '\0')
+        p++;
+    if (p == struct_end) return -2;
+    p++; // Skip the terminating NUL before aligning.
+
+    size_t padding = (4 - (size_t)(p - struct_base) % 4) % 4;
+    if (padding > (size_t)(struct_end - p)) return -2;
+    p += padding;
+
+    while (1) {
+        if ((size_t)(struct_end - p) < sizeof(uint32_t)) return -2;
+        const char *token_pos = p;
+        uint32_t token = bswap32(*(const uint32_t *)p);
+        p += sizeof(uint32_t);
+
+        switch (token) {
+            case FDT_BEGIN_NODE: {
+                // This is the first child, not the parent we skipped above.
+                size_t child_offset = (size_t)(token_pos - struct_base);
+                if (child_offset > INT_MAX) return -2;
+                return (int)child_offset;
+            }
+
+            case FDT_END_NODE:
+                return -1;
+
+            case FDT_PROP: {
+                if ((size_t)(struct_end - p) < sizeof(struct fdt_property))
+                    return -2;
+                const struct fdt_property *prop =
+                    (const struct fdt_property *)p;
+                uint32_t len = bswap32(prop->len);
+
+                p += sizeof(struct fdt_property);
+                if (len > (size_t)(struct_end - p)) return -2;
+                p += len;
+
+                padding = (4 - (size_t)(p - struct_base) % 4) % 4;
+                if (padding > (size_t)(struct_end - p)) return -2;
+                p += padding;
+                break;
+            }
+
+            case FDT_NOP:
+                break;
+
+            default:
+                return -2;
+        }
+    }
+}
+
+int fdt_next_subnode(const void *fdt, int node_offset);
+
+int fdt_get_reserved_ranges(const void *fdt, struct memory_range *ranges, size_t capacity, size_t *count) {
+    if (fdt == NULL) return -1;
+
+    int offset = fdt_path_offset(fdt, "/reserved-memory");
+    if (offset < 0) return -1;
+
+    return -1;
 }

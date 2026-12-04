@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "memory.h"
 
 #define FDT_BEGIN_NODE 0x00000001
 #define FDT_END_NODE   0x00000002
@@ -53,5 +54,14 @@ int fdt_get_memory_range(const void *fdt,
 int fdt_get_blob_range(const void *fdt,
                        uintptr_t *base,
                        size_t *size);
+
+int fdt_first_subnode(const void *fdt, int parent_offset);
+int fdt_next_subnode(const void *fdt, int node_offset);
+
+int fdt_get_reserved_ranges(const void *fdt,
+                            struct memory_range *ranges,
+                            size_t capacity,
+                            size_t *count);
+
 
 #endif

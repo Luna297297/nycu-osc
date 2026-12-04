@@ -2,6 +2,7 @@
 #include "buddy.h"
 #include "fdt.h"
 #include "kmalloc.h"
+#include "memory.h"
 #include "sbi.h"
 #include "shell.h"
 #include "uart.h"
@@ -255,6 +256,25 @@ void start_kernel(uint64_t hartid, const void *fdt) {
         }
     }
 
+    memory_reservations_init();
+
+    if (memory_reserve(dtb_base, dtb_size) < 0) {
+        uart_puts("Failed to reserve dtb memory.\n");
+        while (1) {
+        }
+    }
+    if (memory_reserve(kernel_start, kernel_end - kernel_start) < 0) {
+        uart_puts("Failed to reserve kernel memory.\n");
+        while (1) {
+        }
+    }
+    if (memory_reserve(initrd_start_addr, initrd_end_addr - initrd_start_addr) < 0) {
+        uart_puts("Failed to reserve initrd memory.\n");
+        while (1) {
+        }
+    }
+
+    memory_dump_reserved();
     buddy_init();
     kmalloc_init();
 
