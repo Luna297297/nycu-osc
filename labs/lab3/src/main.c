@@ -196,14 +196,58 @@ static void test_alloc_1(void) {
     }
 }
 
-void start_kernel(uint64_t hartid, const void *fdt) {
-    uintptr_t uart_base = fdt_get_uart_base(fdt);
-    if (uart_base == 0) {
-        while (1) {
-        }
-    }
-    uart_init(uart_base);
+static void memreserve_test(void) {
+    /* 只包含這個 parser 會讀取的 header 與 reservation map。 */
+    struct {
+        struct fdt_header header;
+        uint32_t entries[8];
+    } blob = {0};
 
+    blob.header.magic = __builtin_bswap32(0xd00dfeedU);
+    blob.header.totalsize = __builtin_bswap32(sizeof(blob));
+    blob.header.off_mem_rsvmap =
+        __builtin_bswap32(sizeof(struct fdt_header));
+
+    /*
+     * 第一筆：base = 0x80000000，size = 0x20000。
+     * 每個數值都是 64 bits，因此各占兩個 32-bit cells。
+     */
+    blob.entries[0] = 0;
+    blob.entries[1] = __builtin_bswap32(0x80000000U);
+    blob.entries[2] = 0;
+    blob.entries[3] = __builtin_bswap32(0x20000U);
+
+    /* entries[4..7] 已清零，代表結束記號 (base=0, size=0)。 */
+
+    struct memory_range range;
+    size_t count = 0;
+    int ret;
+
+    ret = fdt_get_memreserve_ranges(&blob, &range, 1, &count);
+    uart_puts(ret == 0 && count == 1 &&
+              range.base == 0x80000000UL &&
+              range.size == 0x20000UL
+              ? "[Memreserve] nonempty PASS\n"
+              : "[Memreserve] nonempty FAIL\n");
+
+    /* 有一筆資料，卻不提供任何輸出空間，應回傳容量不足。 */
+    ret = fdt_get_memreserve_ranges(&blob, &range, 0, &count);
+    uart_puts(ret == -1
+              ? "[Memreserve] capacity PASS\n"
+              : "[Memreserve] capacity FAIL\n");
+
+    /* 宣告資料少一個 byte，讓結束記號不完整。 */
+    blob.header.totalsize = __builtin_bswap32(sizeof(blob) - 1);
+    ret = fdt_get_memreserve_ranges(&blob, &range, 1, &count);
+    uart_puts(ret == -2
+              ? "[Memreserve] truncated PASS\n"
+              : "[Memreserve] truncated FAIL\n");
+}
+
+/* Collect reservations only; buddy exclusion is implemented in Stage 3. */
+static void collect_boot_memory(const void *fdt,
+                                uintptr_t *initrd_start_out,
+                                uintptr_t *initrd_end_out) {
     uintptr_t ram_base;
     size_t ram_size;
 
@@ -297,7 +341,47 @@ void start_kernel(uint64_t hartid, const void *fdt) {
         }
     }
 
+    struct memory_range memreserve_ranges[16];
+    size_t memreserve_count = 0;
+
+    if (fdt_get_memreserve_ranges(fdt, memreserve_ranges, 16,
+                                    &memreserve_count) != 0) {
+        uart_puts("Failed to read DTB reservation map.\n");
+        while (1) {
+        }
+    }
+
+    uart_puts("DTB reservation map count: ");
+    uart_hex((unsigned long)memreserve_count);
+    uart_puts("\n");
+
+    for (size_t i = 0; i < memreserve_count; i++) {
+        if (memory_reserve(memreserve_ranges[i].base,
+                           memreserve_ranges[i].size) != 0) {
+            uart_puts("Failed to register DTB reservation.\n");
+            while (1) {
+            }
+        }
+    }
+
     memory_dump_reserved();
+    *initrd_start_out = initrd_start_addr;
+    *initrd_end_out = initrd_end_addr;
+}
+
+void start_kernel(uint64_t hartid, const void *fdt) {
+    uintptr_t uart_base = fdt_get_uart_base(fdt);
+    if (uart_base == 0) {
+        while (1) {
+        }
+    }
+    uart_init(uart_base);
+
+    uintptr_t initrd_start_addr;
+    uintptr_t initrd_end_addr;
+    collect_boot_memory(fdt, &initrd_start_addr, &initrd_end_addr);
+
+    memreserve_test();
     buddy_init();
     kmalloc_init();
 

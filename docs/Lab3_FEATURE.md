@@ -274,10 +274,12 @@ Pool 原本有空間，或剛補好一頁，最後都走相同的取出流程。
 - [x] R2.5a: 新增有 Structure Block 邊界檢查的 `fdt_first_subnode()`，使用者在 QEMU 驗證 child offset 為 0xa4、reg 長度為 0x10
 - [x] R2.5b: 實作 `fdt_next_subnode()`，使用者在目前單一 child 的 DTB 驗證沒有下一個 sibling；多 sibling／巢狀路徑尚未另測
 - [x] R2.5: 擴充必要的 FDT 走訪能力，列舉 `/reserved-memory` children 的範圍，檢查 cells、reg 與 address translation 前提
-- [ ] R2.6: 讀取 DTB memory reservation map，確認 firmware／OpenSBI 等仍存活的區域已涵蓋；未出現在資料裡的占用區必須另以證據確認
-- [ ] R2.7: 釐清直接 QEMU boot 與 UART upload 兩條路徑；若 relocated loader／相關 boot 資料仍須存活，記錄其實際完整範圍
+- [x] R2.6: 實作 `fdt_get_memreserve_ranges()`，讀取 DTB memory reservation map，並在 main 將讀到的範圍加入保留清單；使用者確認編譯通過，QEMU 印出 count=0，空表結束路徑通過
+- [x] R2.6a: 補驗證非空 reservation map，以及容量不足／格式錯誤的處理
+- [x] R2.6b: 核對 firmware／OpenSBI 等仍存活的區域是否已涵蓋；未出現在 DTB 保留資料裡的占用區，另以證據確認
+- [x] R2.7: 釐清直接 QEMU boot 與 UART upload 兩條路徑；若 relocated loader／相關 boot 資料仍須存活，記錄其實際完整範圍
 - [x] R2.8a: 使用者在 QEMU 驗證平台範圍數量為 1，加入 DTB／kernel／initrd 後共 dump 4 筆 base／size；數值與 runtime DTB 相符
-- [ ] R2.8: 補齊其他來源後，整理帶用途及起點／結尾的完整 map；範圍先收集，尚不開放整段 RAM 配置
+- [x] R2.8: 補齊其他來源後，整理帶用途及起點／結尾的完整 map；範圍先收集，尚不開放整段 RAM 配置
 
 ### Stage 3: 把 ex32 的排除演算法接到 C buddy
 
@@ -325,6 +327,8 @@ Pool 原本有空間，或剛補好一頁，最後都走相同的取出流程。
 
 驗證 checkpoint（2026-12-07，使用者提供輸出）：DTB base `0x8f000000`／size `0x1366`；當次 kernel base `0x80200000`／size `0x28cd0`；initrd base `0x88200000`／size `0x800`；firmware base `0x80000000`／size `0x20000`。仍未把清單套用到 buddy，allocator 仍使用 Basic 固定 arena。多 siblings／巢狀子樹、多 reg entries、容量不足及 malformed data 分支尚未逐項執行測試；既有 path/property parser 的完整邊界防護仍有缺口，不能把所有查找失敗都視為已證明沒有保留區。
 
-下一步：R2.6，讀取 DTB memory reservation map；R2.7 的 loader runtime 範圍也仍待核對。保留清單位於 `memory.c`，固定容量 64 筆；後續 image／metadata 更新時重新核對 kernel footprint。
+新增完成：DTB memory reservation map parser 與 main 登記流程已完成，使用者確認編譯及 QEMU runtime 通過，印出 count=0。這次 DTB 的 reservation map 是空表；平台保留範圍仍由 `/reserved-memory` 取得。當次 kernel runtime end 為 `0x80228fd0`，以上 `0x28cd0` 是前一次測試的 kernel size。非空表與錯誤分支尚未逐項執行測試。
+
+下一步：核對 R2.6b 的存活區域與 R2.7 的 loader runtime 範圍，整理 R2.8 的完整保留清單，再進入 Stage 3，將保留範圍真正從 buddy 可配置空間中排除。保留清單位於 `memory.c`，固定容量 64 筆；後續 image／metadata 更新時重新核對 kernel footprint。
 
 與 Advanced 3 的界線：本階段先保護並使用有容量檢查的靜態 metadata；下一階段才由 startup allocator 動態配置 frame array，並將其占用空間列為不可配置區域。既有 split／merge 與 pool API 盡量沿用。

@@ -602,6 +602,52 @@ int fdt_get_reserved_ranges(const void *fdt, struct memory_range *ranges, size_t
 
     if (child != -1) return -2;
 
-    *count = used; return 0;
+    *count = used;
+    return 0;
+}
 
+int fdt_get_memreserve_ranges(const void *fdt, struct memory_range *ranges, size_t capacity, size_t *count) {
+    if (fdt == NULL) return -2;
+    if (capacity > 0 && ranges == NULL) return -2;
+    if (count == NULL) return -2;
+
+    const struct fdt_header *header = fdt;
+    if (bswap32(header->magic) != 0xd00dfeedU) return -2;
+
+    size_t total_size = bswap32(header->totalsize);
+    size_t reserve_offset = bswap32(header->off_mem_rsvmap);
+
+    if (total_size < sizeof(struct fdt_header)) return -2;
+    if (reserve_offset < sizeof(struct fdt_header) ||
+        reserve_offset % 8 != 0) return -2;
+    if (reserve_offset > total_size || total_size - reserve_offset < 16) return -2;
+
+    const char *p = (const char *)fdt + reserve_offset;
+    const char *dtb_end = (const char *)fdt + total_size;
+    size_t used = 0;
+
+    while (p != dtb_end) {
+        if ((size_t)(dtb_end - p) < 16) return -2;
+
+        uintptr_t reserved_base;
+        uintptr_t reserved_size;
+
+        if (parse_address(p, 8, &reserved_base) < 0) return -2;
+        if (parse_address(p + 8, 8, &reserved_size) < 0) return -2;
+
+        if (reserved_base == 0 && reserved_size == 0) {
+            *count = used;
+            return 0;
+        }
+
+        if (reserved_size == 0 || reserved_size > UINTPTR_MAX - reserved_base) return -2;
+        if (used >= capacity) return -1;
+
+        ranges[used].base = reserved_base;
+        ranges[used].size = reserved_size;
+
+        used++;
+        p += 16;
+    }
+    return -2;
 }

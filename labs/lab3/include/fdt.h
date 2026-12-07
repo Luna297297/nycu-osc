@@ -63,5 +63,9 @@ int fdt_get_reserved_ranges(const void *fdt,
                             size_t capacity,
                             size_t *count);
 
+int fdt_get_memreserve_ranges(const void *fdt,
+                              struct memory_range *ranges,
+                              size_t capacity,
+                              size_t *count);
 
 #endif
