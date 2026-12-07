@@ -274,6 +274,29 @@ void start_kernel(uint64_t hartid, const void *fdt) {
         }
     }
 
+    struct memory_range platform_ranges[16];
+    size_t platform_count = 0;
+
+    if (fdt_get_reserved_ranges(fdt, platform_ranges, 16,
+                                &platform_count) != 0) {
+        uart_puts("Failed to read platform reserved ranges.\n");
+        while (1) {
+        }
+    }
+
+    uart_puts("Platform reserved range count: ");
+    uart_hex((unsigned long)platform_count);
+    uart_puts("\n");
+
+    for (size_t i = 0; i < platform_count; i++) {
+        if (memory_reserve(platform_ranges[i].base,
+                           platform_ranges[i].size) != 0) {
+            uart_puts("Failed to register platform reserved range.\n");
+            while (1) {
+            }
+        }
+    }
+
     memory_dump_reserved();
     buddy_init();
     kmalloc_init();

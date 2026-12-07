@@ -432,13 +432,176 @@ int fdt_first_subnode(const void *fdt, int parent_offset) {
     }
 }
 
-int fdt_next_subnode(const void *fdt, int node_offset);
+int fdt_next_subnode(const void *fdt, int node_offset) {
+    if (fdt == NULL || node_offset < 0) return -2;
+    const struct fdt_header *header = fdt;
+
+    if (bswap32(header->magic) != 0xd00dfeedU) return -2;
+
+    size_t total_size = bswap32(header->totalsize);
+    size_t struct_offset = bswap32(header->off_dt_struct);
+    size_t struct_size = bswap32(header->size_dt_struct);
+
+    if (total_size < sizeof(struct fdt_header)) return -2;
+    if (struct_offset < sizeof(struct fdt_header) ||
+        struct_offset % sizeof(uint32_t) != 0) return -2;
+    if (struct_offset > total_size ||
+        struct_size > total_size - struct_offset) return -2;
+
+    size_t offset = (size_t)node_offset;
+    if (offset % sizeof(uint32_t) != 0 || offset > struct_size ||
+        struct_size - offset < sizeof(uint32_t)) return -2;
+
+    const char *struct_base = (const char *)fdt + struct_offset;
+    const char *struct_end = struct_base + struct_size;
+    const char *p = struct_base + offset;
+
+    uint32_t child_begin_token = bswap32(*(const uint32_t *)p);
+    if (child_begin_token != FDT_BEGIN_NODE) return -2;
+    p += sizeof(uint32_t);
+
+    while (p < struct_end && *p != '\0')
+        p++;
+    if (p == struct_end) return -2;
+    p++; // Skip the terminating NUL before aligning.
+
+    size_t padding = (4 - (size_t)(p - struct_base) % 4) % 4;
+    if (padding > (size_t)(struct_end - p)) return -2;
+    p += padding;
+
+    int depth = 1;
+
+    while (1) {
+        if ((size_t)(struct_end - p) < sizeof(uint32_t)) return -2;
+        const char *token_pos = p;
+        uint32_t token = bswap32(*(const uint32_t *)p);
+        p += sizeof(uint32_t);
+
+        switch (token) {
+            case FDT_BEGIN_NODE: {
+                if (depth == 0) {
+                    size_t sibling_offset = (size_t)(token_pos - struct_base);
+                    if (sibling_offset > INT_MAX) return -2;
+
+                    return (int)sibling_offset;
+                }
+
+                depth++;
+                while (p < struct_end && *p != '\0') p++;
+                if (p == struct_end) return -2;
+                p++;
+
+                padding = (4 - (size_t)(p - struct_base) % 4) % 4;
+                if (padding > (size_t)(struct_end - p)) return -2;
+
+                p += padding;
+                break;
+            }
+
+            case FDT_END_NODE:
+                if (depth == 0) return -1;
+
+                depth--;
+                break;
+
+            case FDT_PROP: {
+                if (depth == 0) return -2;
+
+                if ((size_t)(struct_end - p) < sizeof(struct fdt_property))
+                    return -2;
+                const struct fdt_property *prop =
+                    (const struct fdt_property *)p;
+                uint32_t len = bswap32(prop->len);
+
+                p += sizeof(struct fdt_property);
+                if (len > (size_t)(struct_end - p)) return -2;
+                p += len;
+
+                padding = (4 - (size_t)(p - struct_base) % 4) % 4;
+                if (padding > (size_t)(struct_end - p)) return -2;
+                p += padding;
+                break;
+            }
+
+            case FDT_NOP:
+                break;
+
+            default:
+                return -2;
+        }
+    }
+}
 
 int fdt_get_reserved_ranges(const void *fdt, struct memory_range *ranges, size_t capacity, size_t *count) {
-    if (fdt == NULL) return -1;
+    // 0: success, -1 : reserved failed, -2 invalid input or format
+
+    if (fdt == NULL) return -2;
+    if (capacity > 0 && ranges == NULL) return -2;
+    if (count == NULL) return -2;
 
     int offset = fdt_path_offset(fdt, "/reserved-memory");
-    if (offset < 0) return -1;
+    if (offset < 0) {
+        *count = 0;
+        return 0;
+    }
 
-    return -1;
+    int addr_len = 0;
+    const void *addr_cell = fdt_getprop(fdt, offset, "#address-cells", &addr_len);
+
+    int size_len = 0;
+    const void *size_cell = fdt_getprop(fdt, offset, "#size-cells", &size_len);
+
+    if (addr_cell == NULL || size_cell == NULL) return -2;
+    if (addr_len != sizeof(uint32_t) || size_len != sizeof(uint32_t)) return -2;
+
+    uint32_t addr_cell_cnt = bswap32(*(const uint32_t *)addr_cell);
+    uint32_t size_cell_cnt = bswap32(*(const uint32_t *)size_cell);
+
+    if (addr_cell_cnt != 1 && addr_cell_cnt != 2) return -2;
+    if (size_cell_cnt != 1 && size_cell_cnt != 2) return -2;
+
+    int ranges_len = 0;
+    const void *ranges_prop = fdt_getprop(fdt, offset, "ranges", &ranges_len);
+    if (ranges_prop == NULL || ranges_len != 0) return -2;
+
+    size_t addr_bytes = addr_cell_cnt * sizeof(uint32_t);
+    size_t size_bytes = size_cell_cnt * sizeof(uint32_t);
+    size_t entry_bytes = addr_bytes + size_bytes;
+
+    size_t used = 0;
+    int child = fdt_first_subnode(fdt, offset);
+
+    while (child >= 0) {
+        int child_reg_len = 0;
+        const void *child_reg_prop = fdt_getprop(fdt, child, "reg", &child_reg_len);
+
+        if (child_reg_prop == NULL) return -2;
+
+        if (child_reg_len < 0 || (size_t)child_reg_len < entry_bytes || (size_t)child_reg_len % entry_bytes != 0) return -2;
+
+        const char *reg = child_reg_prop;
+
+        for (size_t pos = 0; pos < (size_t)child_reg_len; pos += entry_bytes) {
+            uintptr_t child_base;
+            uintptr_t child_size;
+
+            if (parse_address(reg + pos, (int)addr_bytes, &child_base) < 0) return -2;
+            if (parse_address(reg + pos + addr_bytes, (int)size_bytes, &child_size) < 0) return -2;
+
+            if (child_size == 0 || child_size > UINTPTR_MAX - child_base) return -2;
+            if (used >= capacity) return -1;
+
+            ranges[used].base = child_base;
+            ranges[used].size = child_size;
+
+            used++;
+        }
+
+        child = fdt_next_subnode(fdt, child);
+    }
+
+    if (child != -1) return -2;
+
+    *count = used; return 0;
+
 }

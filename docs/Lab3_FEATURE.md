@@ -271,11 +271,13 @@ Pool 原本有空間，或剛補好一頁，最後都走相同的取出流程。
 - [x] R2.2: 用 runtime DTB pointer 加上 header 的 `totalsize` 取得 DTB 全部範圍，處理 endian 與基本邊界檢查
 - [x] R2.3: 使用 linker symbols 取得目前 kernel 的完整 runtime 範圍，包含 image、BSS 中的 metadata 與 stack，不只到 `__image_end`
 - [x] R2.4: 沿用 `/chosen` 的 initrd start／end 查詢，不 hardcode initrd 地址
-- [x] R2.5a: 新增有 Structure Block 邊界檢查的 `fdt_first_subnode()`；使用者確認編譯通過，runtime 尚未驗證
-- [ ] R2.5: 擴充必要的 FDT 走訪能力，列舉 `/reserved-memory` children 的範圍，檢查 cells、reg 與 address translation 前提
+- [x] R2.5a: 新增有 Structure Block 邊界檢查的 `fdt_first_subnode()`，使用者在 QEMU 驗證 child offset 為 0xa4、reg 長度為 0x10
+- [x] R2.5b: 實作 `fdt_next_subnode()`，使用者在目前單一 child 的 DTB 驗證沒有下一個 sibling；多 sibling／巢狀路徑尚未另測
+- [x] R2.5: 擴充必要的 FDT 走訪能力，列舉 `/reserved-memory` children 的範圍，檢查 cells、reg 與 address translation 前提
 - [ ] R2.6: 讀取 DTB memory reservation map，確認 firmware／OpenSBI 等仍存活的區域已涵蓋；未出現在資料裡的占用區必須另以證據確認
 - [ ] R2.7: 釐清直接 QEMU boot 與 UART upload 兩條路徑；若 relocated loader／相關 boot 資料仍須存活，記錄其實際完整範圍
-- [ ] R2.8: 印出每個保留區的用途、起點與結尾，對照既有 boot log／ELF／DTB；範圍先收集，尚不開放整段 RAM 配置
+- [x] R2.8a: 使用者在 QEMU 驗證平台範圍數量為 1，加入 DTB／kernel／initrd 後共 dump 4 筆 base／size；數值與 runtime DTB 相符
+- [ ] R2.8: 補齊其他來源後，整理帶用途及起點／結尾的完整 map；範圍先收集，尚不開放整段 RAM 配置
 
 ### Stage 3: 把 ex32 的排除演算法接到 C buddy
 
@@ -319,10 +321,10 @@ Pool 原本有空間，或剛補好一頁，最後都走相同的取出流程。
 - [ ] R6.4: Regression boot、shell、initrd／CPIO 與 UART upload；相關硬體操作由使用者執行並提供結果
 - [ ] R6.5: Looking Back：解釋各保留範圍的來源、初始化順序、page rounding、一個 failure mode 與除錯方式；驗證後才做必要 refactor
 
-目前位置：Stage 2 已完成 DTB／kernel／initrd 三筆範圍的登記與 dump，使用者提供 QEMU 輸出確認正確。共用清單位於 `memory.c`，容量 64 筆，count 管理有效紀錄；零大小、overflow 或容量不足回報失敗，boot flow 停止。重疊範圍允許保留，不需先合併；尚未套用到 buddy。
+目前位置：Stage 2 已完成 `/reserved-memory` 靜態 reg 範圍列舉與清單登記。使用者確認編譯及 QEMU runtime 通過：平台範圍 count=1，正式清單共 4 筆。`fdt_get_reserved_ranges()` 檢查父節點 cells、空 ranges、每個 reg 的完整 entries、非零大小、overflow 與輸出容量；每個 child 可解析多組 reg，再透過 next sibling 繼續走訪。首版不支援僅用 size 描述的動態保留區，遇到缺少 reg 會回報失敗。
 
-Checkpoint：`fdt_first_subnode()` 已實作並由使用者確認編譯通過，回傳 -1 表示沒有 child、-2 表示無效輸入／格式；尚未 runtime 驗證。`fdt_next_subnode()` 只有宣告，`fdt_get_reserved_ranges()` 仍是回傳失敗的 placeholder。下次從驗證第一個 child，再實作 sibling 走訪繼續，不要把本 checkpoint 當成 reserved-region 列舉完成。
+驗證 checkpoint（2026-12-07，使用者提供輸出）：DTB base `0x8f000000`／size `0x1366`；當次 kernel base `0x80200000`／size `0x28cd0`；initrd base `0x88200000`／size `0x800`；firmware base `0x80000000`／size `0x20000`。仍未把清單套用到 buddy，allocator 仍使用 Basic 固定 arena。多 siblings／巢狀子樹、多 reg entries、容量不足及 malformed data 分支尚未逐項執行測試；既有 path/property parser 的完整邊界防護仍有缺口，不能把所有查找失敗都視為已證明沒有保留區。
 
-已觀測資料：DTB `[0x8f000000, 0x8f001366)`；當次 kernel `[0x80200000, 0x802280f0)`；initrd `[0x88200000, 0x88200800)`。Runtime DTB dump 另顯示 `/reserved-memory/mmode_resv0@80000000` 的範圍為 `[0x80000000, 0x80020000)`，其父節點 address／size cells 均為 2、ranges 為空；此區仍待程式自動解析與加入清單。程式／metadata 更新後須重新核對 kernel footprint。
+下一步：R2.6，讀取 DTB memory reservation map；R2.7 的 loader runtime 範圍也仍待核對。保留清單位於 `memory.c`，固定容量 64 筆；後續 image／metadata 更新時重新核對 kernel footprint。
 
 與 Advanced 3 的界線：本階段先保護並使用有容量檢查的靜態 metadata；下一階段才由 startup allocator 動態配置 frame array，並將其占用空間列為不可配置區域。既有 split／merge 與 pool API 盡量沿用。
