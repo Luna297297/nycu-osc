@@ -46,6 +46,7 @@ static void print_boot_info(uint64_t hartid,
     uart_puts("\n");
 }
 
+#ifndef CONFIG_SELF_RELOCATE
 static void buddy_test(void) {
     void *a = alloc_pages(0);
     void *b = alloc_pages(1);
@@ -196,6 +197,8 @@ static void test_alloc_1(void) {
     }
 }
 
+#endif
+
 static void memreserve_test(void) {
     /* 只包含這個 parser 會讀取的 header 與 reservation map。 */
     struct {
@@ -244,8 +247,9 @@ static void memreserve_test(void) {
               : "[Memreserve] truncated FAIL\n");
 }
 
-/* Collect reservations only; buddy exclusion is implemented in Stage 3. */
+/* Read RAM bounds and record occupied ranges. */
 static void collect_boot_memory(const void *fdt,
+                                struct memory_range *ram_out,
                                 uintptr_t *initrd_start_out,
                                 uintptr_t *initrd_end_out) {
     uintptr_t ram_base;
@@ -365,9 +369,27 @@ static void collect_boot_memory(const void *fdt,
     }
 
     memory_dump_reserved();
+    ram_out->base = ram_base;
+    ram_out->size = ram_size;
     *initrd_start_out = initrd_start_addr;
     *initrd_end_out = initrd_end_addr;
 }
+
+#ifndef CONFIG_SELF_RELOCATE
+static void buddy_reservation_test(void) {
+    size_t count;
+    const struct memory_range *ranges = memory_get_reserved_ranges(&count);
+    int passed = 1;
+    for (size_t i = 0; i < count; i++) {
+        if (buddy_reserve_range(ranges[i].base, ranges[i].size) != 0 ||
+            buddy_check_reserved_range(ranges[i].base, ranges[i].size) != 0)
+            passed = 0;
+    }
+    uart_puts(passed
+              ? "[Reservation] repeated boot reservations PASS\n"
+              : "[Reservation] repeated boot reservations FAIL\n");
+}
+#endif
 
 void start_kernel(uint64_t hartid, const void *fdt) {
     uintptr_t uart_base = fdt_get_uart_base(fdt);
@@ -379,21 +401,32 @@ void start_kernel(uint64_t hartid, const void *fdt) {
 
     uintptr_t initrd_start_addr;
     uintptr_t initrd_end_addr;
-    collect_boot_memory(fdt, &initrd_start_addr, &initrd_end_addr);
+    struct memory_range ram;
+    collect_boot_memory(fdt, &ram, &initrd_start_addr, &initrd_end_addr);
 
     memreserve_test();
-    buddy_init();
+#ifndef CONFIG_SELF_RELOCATE
+    if (buddy_init(ram.base, ram.size) != 0) {
+        uart_puts("Memory initialization failed.\n");
+        while (1) {
+        }
+    }
+    buddy_reservation_test();
     kmalloc_init();
 
     chunk_reuse_test();
     test_alloc_1();
+#else
+    /* The loader owns no allocator; the non-returning payload takes over RAM. */
+    uart_puts("[Loader] allocator deferred to uploaded kernel\n");
+#endif
 
+#ifdef CONFIG_SELF_RELOCATE
     uintptr_t load_limit = (uintptr_t)fdt;
     if (initrd_start_addr < load_limit) {
         load_limit = initrd_start_addr;
     }
 
-#ifdef CONFIG_SELF_RELOCATE
     if (BOOTLOADER_RELOCATION_ADDR < load_limit) {
         load_limit = BOOTLOADER_RELOCATION_ADDR;
     }
@@ -418,9 +451,17 @@ void start_kernel(uint64_t hartid, const void *fdt) {
         enum shell_action Status = command_parser(buffer, initrd_start, initrd_end);
 
         if (Status == SHELL_ACTION_LOAD) {
+#ifdef CONFIG_SELF_RELOCATE
             bootloader_load(hartid, fdt, KERNEL_LOAD_ADDR, load_limit);
+#else
+            uart_puts("Use the self-relocating bootloader for UART upload.\n");
+#endif
         } else if (Status == SHELL_ACTION_BUDDY_TEST) {
+#ifndef CONFIG_SELF_RELOCATE
             buddy_test();
+#else
+            uart_puts("Allocator tests run in the uploaded kernel.\n");
+#endif
         }
     }
 }

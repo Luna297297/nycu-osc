@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#define PAGE_SIZE 4096UL
+
 struct memory_range {
     uintptr_t base;
     size_t size;
@@ -16,5 +18,7 @@ void memory_reservations_init(void);
 int memory_reserve(uintptr_t base, size_t size);
 
 void memory_dump_reserved(void);
+
+const struct memory_range *memory_get_reserved_ranges(size_t *count);
 
 #endif

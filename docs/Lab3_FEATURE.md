@@ -285,33 +285,33 @@ Pool 原本有空間，或剛補好一頁，最後都走相同的取出流程。
 
 目的：把指定區間從可用 blocks 中排除，保護所有相交 pages。依賴 Stage 2 的範圍表示與既有雙向 free lists。
 
-- [ ] R3.1: 設計 buddy 排除範圍的內部 API（例如 `buddy_reserve_range`）；`memory_reserve()` 僅登記共用清單，不直接修改 free lists；區分 reserved、allocated、free 與內部 metadata entry
-- [ ] R3.2: 補上 ex32 尚缺的零長度、overflow、管理範圍交集與整頁向外對齊；先取交集再換算相對於 RAM base 的 frame indices
-- [ ] R3.3: 移植三種判斷：不相交保持原樣、完全包含移出 free list 並標記 reserved、部分重疊切成下一層 blocks
-- [ ] R3.4: 移除 node 前保存下一個 pointer；維持雙向 links、order／pool_id 與 reserved metadata 一致，order 0 不再 split
-- [ ] R3.5: 在初始化測試階段檢查不對齊、整塊、部分重疊、重複與範圍外 reservation；這些測試不覆寫真正已占用的 RAM
-- [ ] R3.6: 加入 reservation logs，驗證剩餘 free blocks 均不與保留範圍相交；此時仍不允許一般 allocation 穿插在 reservation 途中
+- [x] R3.1: 設計 buddy 排除範圍的內部 API（例如 `buddy_reserve_range`）；`memory_reserve()` 僅登記共用清單，不直接修改 free lists；區分 reserved、allocated、free 與內部 metadata entry
+- [x] R3.2: 補上 ex32 尚缺的零長度、overflow、管理範圍交集與整頁向外對齊；先取交集再換算相對於 RAM base 的 frame indices
+- [x] R3.3: 移植三種判斷：不相交保持原樣、完全包含移出 free list 並標記 reserved、部分重疊切成下一層 blocks
+- [x] R3.4: 移除 node 前保存下一個 pointer；維持雙向 links、order／pool_id 與 reserved metadata 一致，order 0 不再 split
+- [x] R3.5: 在初始化測試階段檢查不對齊、整塊、部分重疊、重複與範圍外 reservation；這些測試不覆寫真正已占用的 RAM
+- [x] R3.6: 加入 reservation logs，驗證剩餘 free blocks 均不與保留範圍相交；此時仍不允許一般 allocation 穿插在 reservation 途中
 
 ### Stage 4: 讓 buddy 使用 runtime RAM 範圍與 page 數
 
 目的：移除固定 arena 的依賴，避免 DTB 回報比 4096 frames 更多時寫出 metadata array。依賴 Stage 1 與 Stage 3。
 
-- [ ] R4.1: 設計 runtime base／end／page_count 與 metadata 容量檢查；本階段可先用有明確上限的靜態 storage，不能默默截斷成另一段 hardcoded arena
-- [ ] R4.2: 依 QEMU／OrangePi 第一段 RAM 需求決定暫時 metadata 容量，檢查擴大 BSS 後 kernel／relocation footprint；容量不足就安全停止
-- [ ] R4.3: 地址轉換、buddy index 邊界、pool 查詢與初始化改用 runtime 資料，保留 O(1) metadata lookup
-- [ ] R4.4: 只納入完整 pages；初始 free blocks 處理尾端不足 `MAX_ORDER` 的情況，維持 buddy 的 index 對齊規則
-- [ ] R4.5: 驗證 runtime mapping 的起點／結尾、metadata 不越界、不同 order 配置與合併；不使用舊固定地址當唯一成功條件
+- [x] R4.1: 設計 runtime base／end／page_count 與 metadata 容量檢查；本階段可先用有明確上限的靜態 storage，不能默默截斷成另一段 hardcoded arena
+- [x] R4.2: 依 QEMU／OrangePi 第一段 RAM 需求決定暫時 metadata 容量，檢查擴大 BSS 後 kernel／relocation footprint；容量不足就安全停止
+- [x] R4.3: 地址轉換、buddy index 邊界、pool 查詢與初始化改用 runtime 資料，保留 O(1) metadata lookup
+- [x] R4.4: 只納入完整 pages；初始 free blocks 處理尾端不足 `MAX_ORDER` 的情況，維持 buddy 的 index 對齊規則
+- [x] R4.5: 驗證 runtime mapping 的起點／結尾、metadata 不越界、不同 order 配置與合併；不使用舊固定地址當唯一成功條件
 
 ### Stage 5: 按安全順序接入 boot flow，再做 QEMU regression
 
 目的：確保 allocator 交給其他程式使用前，保留區域已全部排除。依賴 Stage 2～4。
 
-- [ ] R5.1: 調整 `main.c`：UART ready → 查 RAM／收集保留範圍 → 準備 buddy metadata／lists 並套用 reservation → buddy ready → 初始化 pools → 測試／shell
-- [ ] R5.2: 初始化中可以暫建 lists，但只能由初始化程式使用；全部 reservations 成功後才開放 allocation，任何錯誤不得退回不安全的配置流程
-- [ ] R5.3: 保護當前 metadata、stack 與 firmware；不在準備 reservation 時使用尚未 ready 的 buddy／kmalloc
-- [ ] R5.4: 限制 resident bootloader 與一般 kernel 的 allocator 初始化角色，避免兩個角色誤管同一段 RAM
-- [ ] R5.5: 執行 Basic 1／2 既有測例、保留區不相交檢查及 boot／shell／ls／cat regression；記錄實際結果
-- [ ] R5.6: 更新最新 ELF runtime footprint 與 RAM／保留區 map，確認 allocation 不覆寫 DTB、initrd、kernel、metadata 或 firmware
+- [x] R5.1: 調整 `main.c`：UART ready → 查 RAM／收集保留範圍 → 準備 buddy metadata／lists 並套用 reservation → buddy ready → 初始化 pools → 測試／shell
+- [x] R5.2: 初始化中可以暫建 lists，但只能由初始化程式使用；全部 reservations 成功後才開放 allocation，任何錯誤不得退回不安全的配置流程
+- [x] R5.3: 保護當前 metadata、stack 與 firmware；不在準備 reservation 時使用尚未 ready 的 buddy／kmalloc
+- [x] R5.4: 限制 resident bootloader 與一般 kernel 的 allocator 初始化角色，避免兩個角色誤管同一段 RAM
+- [x] R5.5: 執行 Basic 1／2 既有測例、保留區不相交檢查及 boot／shell／ls／cat regression；記錄實際結果
+- [x] R5.6: 更新最新 ELF runtime footprint 與 RAM／保留區 map，確認 allocation 不覆寫 DTB、initrd、kernel、metadata 或 firmware
 
 ### Stage 6: OrangePi 與 relocation／upload 流程驗證
 

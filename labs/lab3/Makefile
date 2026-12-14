@@ -4,6 +4,7 @@ CC      := $(RISCV_GNU)-gcc
 LD      := $(RISCV_GNU)-ld
 OBJCOPY := $(RISCV_GNU)-objcopy
 QEMU    ?= qemu-system-riscv64
+MKIMAGE ?= mkimage
 INITRD  ?= ../../exercises/ex22/initramfs.cpio
 
 TARGET  := kernel.bin
@@ -11,6 +12,8 @@ ELF     := kernel.elf
 
 COMMON_C_SRCS := $(wildcard src/*.c)
 COMMON_OBJS   := $(patsubst src/%.c,%.o,$(COMMON_C_SRCS))
+LOADER_SRCS   := $(filter-out src/buddy.c src/kmalloc.c,$(COMMON_C_SRCS))
+LOADER_OBJS   := $(patsubst src/%.c,%.o,$(LOADER_SRCS))
 
 BOOTLOADER_START_OBJ := bootloader_start.o
 BOOTLOADER_ELF		 := bootloader.elf
@@ -56,11 +59,11 @@ high-kernel: build
 
 self-relocating-bootloader:
 	rm -f *.o
-	$(CC) $(CFLAGS) -DCONFIG_SELF_RELOCATE -c $(COMMON_C_SRCS)
+	$(CC) $(CFLAGS) -DCONFIG_SELF_RELOCATE -c $(LOADER_SRCS)
 	$(CC) $(CFLAGS) -DCONFIG_SELF_RELOCATE \
 		-c src/start.S -o $(BOOTLOADER_START_OBJ)
 	$(LD) -T $(LINKER) -o $(BOOTLOADER_ELF) \
-		$(BOOTLOADER_START_OBJ) $(COMMON_OBJS)
+		$(BOOTLOADER_START_OBJ) $(LOADER_OBJS)
 	$(OBJCOPY) -O binary $(BOOTLOADER_ELF) $(BOOTLOADER_BIN)
 
 uploaded-kernel:
@@ -75,6 +78,15 @@ run: build
 	$(QEMU) -M virt -m 256M -kernel $(TARGET) -initrd $(INITRD) -display none -serial stdio
 run-pty: build
 	$(QEMU) -M virt -m 256M -kernel $(TARGET) -initrd $(INITRD) -display none -serial pty
+
+# Build both roles sequentially: their object filenames are shared.
+fit:
+	@test "$(BOARD)" = orangepi || { echo "Use BOARD=orangepi for fit"; exit 1; }
+	$(MAKE) BOARD=orangepi uploaded-kernel
+	cp kernel.bin board/kernel.bin
+	$(MAKE) BOARD=orangepi self-relocating-bootloader
+	cp bootloader.bin board/bootloader.bin
+	$(MKIMAGE) -f board/kernel.its board/kernel.itb
 clean:
 	rm -f $(TARGET) $(ELF) \
 	$(PAYLOAD_BIN) $(PAYLOAD_ELF) \
@@ -82,4 +94,4 @@ clean:
 	$(BOOTLOADER_BIN) $(BOOTLOADER_ELF) \
 	*.o
 
-.PHONY: build uploaded-kernel self-relocating-bootloader payload high-kernel run run-pty clean
+.PHONY: build uploaded-kernel self-relocating-bootloader payload high-kernel run run-pty fit clean

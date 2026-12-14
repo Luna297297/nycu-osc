@@ -94,7 +94,6 @@ int fdt_path_offset(const void* fdt, const char* path) {
         if (token == FDT_END) {
             break;
         }
-        int depth = 0;
         switch (token) {
             case FDT_BEGIN_NODE : {
                 const char *node_name = p;
@@ -575,7 +574,26 @@ int fdt_get_reserved_ranges(const void *fdt, struct memory_range *ranges, size_t
         int child_reg_len = 0;
         const void *child_reg_prop = fdt_getprop(fdt, child, "reg", &child_reg_len);
 
-        if (child_reg_prop == NULL) return -2;
+        if (child_reg_prop == NULL) {
+            /* Linux's unassigned CMA request is not a live physical range.
+             * This kernel has no CMA clients. Do not invent a base address;
+             * other unsupported size-only reservations still fail closed.
+             */
+            int size_len = 0, cma_len = 0, reusable_len = 0, no_map_len = 0;
+            const void *requested = fdt_getprop(fdt, child, "size", &size_len);
+            const void *cma = fdt_getprop(fdt, child, "linux,cma-default", &cma_len);
+            const void *reusable = fdt_getprop(fdt, child, "reusable", &reusable_len);
+            const void *no_map = fdt_getprop(fdt, child, "no-map", &no_map_len);
+            uintptr_t requested_size;
+            if (requested == NULL || size_len != (int)size_bytes ||
+                cma == NULL || cma_len != 0 ||
+                reusable == NULL || reusable_len != 0 || no_map != NULL ||
+                parse_address(requested, size_len, &requested_size) != 0 ||
+                requested_size == 0)
+                return -2;
+            child = fdt_next_subnode(fdt, child);
+            continue;
+        }
 
         if (child_reg_len < 0 || (size_t)child_reg_len < entry_bytes || (size_t)child_reg_len % entry_bytes != 0) return -2;
 

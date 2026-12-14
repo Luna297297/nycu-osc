@@ -1,0 +1,63 @@
+/dts-v1/;
+/ {
+    description = "NYCU OSC Lab3 OrangePi RV2";
+    #address-cells = <2>;
+    images {
+        kernel {
+            description = "Lab3 memory allocator kernel";
+            data = /incbin/("kernel.bin");
+            type = "kernel";
+            arch = "riscv";
+            os = "linux";
+            compression = "none";
+            load = <0x0 0x00200000>;
+            entry = <0x0 0x00200000>;
+            hash { algo = "sha256"; };
+        };
+        loader {
+            description = "Lab3 self-relocating UART loader";
+            data = /incbin/("bootloader.bin");
+            type = "kernel";
+            arch = "riscv";
+            os = "linux";
+            compression = "none";
+            load = <0x0 0x00200000>;
+            entry = <0x0 0x00200000>;
+            hash { algo = "sha256"; };
+        };
+        fdt {
+            description = "Existing Lab2 OrangePi RV2 DTB";
+            data = /incbin/("../../lab2/board/x1_orangepi-rv2.dtb");
+            type = "flat_dt";
+            arch = "riscv";
+            compression = "none";
+            load = <0x0 0x31000000>;
+            hash { algo = "sha256"; };
+        };
+        ramdisk {
+            description = "Existing Lab2 initramfs";
+            data = /incbin/("../../lab2/board/initramfs.cpio");
+            type = "ramdisk";
+            arch = "riscv";
+            os = "linux";
+            compression = "none";
+            load = <0x0 0x46100000>;
+            hash { algo = "sha256"; };
+        };
+    };
+    configurations {
+        default = "config-kernel";
+        config-kernel {
+            description = "Direct kernel: run memory allocator tests";
+            kernel = "kernel";
+            fdt = "fdt";
+            ramdisk = "ramdisk";
+        };
+        config-loader {
+            description = "UART loader: defer allocator until kernel upload";
+            kernel = "loader";
+            fdt = "fdt";
+            ramdisk = "ramdisk";
+        };
+    };
+};

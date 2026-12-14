@@ -33,3 +33,8 @@ void memory_dump_reserved(void) {
         uart_puts("\n");
     }
 }
+
+const struct memory_range *memory_get_reserved_ranges(size_t *count) {
+    if (count != NULL) *count = reserved_count;
+    return reserved_ranges;
+}
