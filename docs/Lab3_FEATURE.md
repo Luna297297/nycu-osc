@@ -109,8 +109,8 @@
 ## Stage 7: 在 OrangePi 驗證
 
 - [ ] K7.1: 確認板端 RAM 與已占用範圍，另外選定安全 arena，核對 FIT／搬移／UART upload 的位置
-- [ ] K7.2: 在板上驗證配置、實際寫入、釋放與合併
-- [ ] K7.3: 再測原有 boot、shell、DTB／initrd 與 UART 載入流程
+- [x] K7.2: 在板上驗證配置、實際寫入、釋放與合併
+- [x] K7.3: 再測原有 boot、shell、DTB／initrd 與 UART 載入流程
 
 # Basic Exercise 2 — Dynamic Memory Allocator
 
@@ -186,7 +186,7 @@
 
 - [ ] D8.1: Looking Back：解釋選 pool、補頁、配置、釋放，以及 page 與 pool 的所屬關係
 - [ ] D8.2: 測試通過後，再處理真正影響閱讀／維護的 refactor，記錄未解問題
-- [ ] D8.3: Basic 1 的 OrangePi arena／平台驗證完成後，再測板端 chunks 與既有功能
+- [x] D8.3: Basic 1 的 OrangePi arena／平台驗證完成後，再測板端 chunks 與既有功能
 
 # Advanced Exercise 2 — Reserved Memory
 
@@ -243,10 +243,10 @@
 
 ## Stage 6: OrangePi 與 relocation／upload 流程驗證
 
-- [ ] R6.1: 取得並確認實際 runtime DTB 的 RAM／reserved-memory／reservation map；不能只把 Lab2 FIT 的預設地址當成板端執行證據
+- [x] R6.1: 取得並確認實際 runtime DTB 的 RAM／reserved-memory／reservation map；不能只把 Lab2 FIT 的預設地址當成板端執行證據
 - [ ] R6.2: 補齊 Lab3 所需板端 build／FIT／載入配置，核對 kernel、relocated loader、DTB、initrd 與其他仍存活資料的完整範圍
-- [ ] R6.3: 在板端驗證 reservation logs、配置結果不與保留區相交，以及 buddy／chunk 的配置、寫入、釋放
-- [ ] R6.4: Regression boot、shell、initrd／CPIO 與 UART upload；相關硬體操作由使用者執行並提供結果
+- [x] R6.3: 在板端驗證 reservation logs、配置結果不與保留區相交，以及 buddy／chunk 的配置、寫入、釋放
+- [x] R6.4: Regression boot、shell、initrd／CPIO 與 UART upload；相關硬體操作由使用者執行並提供結果
 - [x] R6.5: Looking Back：解釋各保留範圍的來源、初始化順序、page rounding、一個 failure mode 與除錯方式；驗證後才做必要 refactor
 
 # Advanced Exercise 3 — Startup Allocation
@@ -269,4 +269,4 @@
 - [x] S3.1: 本機測試覆蓋對齊、未排序且重疊的保留區、空間或清單容量不足，以及交接後停用 startup allocator
 - [x] S3.2: QEMU 驗證直接開機與 UART upload，確認 frame array 對齊、大小與頁數相符，且配置結果避開保留區
 - [x] S3.3: Looking Back：說明為什麼 buddy 啟動前需要 startup allocator，以及漏登 `frames` 時如何造成 metadata 被覆寫
-- [ ] S3.4: OrangePi 實機核對 RAM 範圍、frame array 大小及位置，並驗證 allocator 不會配置到保留頁
+- [x] S3.4: OrangePi 實機核對 RAM 範圍、frame array 大小及位置，並驗證 allocator 不會配置到保留頁
