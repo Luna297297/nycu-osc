@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* All boot reservations must precede this call. */
+/* startup_init() and all boot reservations must precede this call. */
 int buddy_init(uintptr_t base, size_t size);
 void *alloc_pages(unsigned int order);
 void *buddy_alloc(size_t size);

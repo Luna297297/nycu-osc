@@ -379,15 +379,15 @@ static void collect_boot_memory(const void *fdt,
 static void buddy_reservation_test(void) {
     size_t count;
     const struct memory_range *ranges = memory_get_reserved_ranges(&count);
-    int passed = 1;
+    int passed = startup_alloc(1) == NULL;
     for (size_t i = 0; i < count; i++) {
         if (buddy_reserve_range(ranges[i].base, ranges[i].size) != 0 ||
             buddy_check_reserved_range(ranges[i].base, ranges[i].size) != 0)
             passed = 0;
     }
     uart_puts(passed
-              ? "[Reservation] repeated boot reservations PASS\n"
-              : "[Reservation] repeated boot reservations FAIL\n");
+              ? "[Reservation] startup handover PASS\n"
+              : "[Reservation] startup handover FAIL\n");
 }
 #endif
 
@@ -406,11 +406,13 @@ void start_kernel(uint64_t hartid, const void *fdt) {
 
     memreserve_test();
 #ifndef CONFIG_SELF_RELOCATE
-    if (buddy_init(ram.base, ram.size) != 0) {
+    if (startup_init(ram.base, ram.size) != 0 ||
+        buddy_init(ram.base, ram.size) != 0) {
         uart_puts("Memory initialization failed.\n");
         while (1) {
         }
     }
+    memory_dump_reserved();
     buddy_reservation_test();
     kmalloc_init();
 

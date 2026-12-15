@@ -72,7 +72,7 @@ def main():
     for expected in (
         "[Memreserve] nonempty PASS", "[Memreserve] capacity PASS",
         "[Memreserve] truncated PASS", "all boot ranges excluded PASS",
-        "repeated boot reservations PASS",
+        "[Reservation] startup handover PASS",
         "reuse and isolation PASS", "RAM write/read PASS", "size rejection PASS",
         "Allocation failed as expected", "osc.txt", "penguin.txt",
         "opi-rv2> cat osc.txt", "OpenSBI specification version"):
@@ -95,12 +95,16 @@ def main():
     base, end, frames = (int(value, 16) for value in init.groups())
     assert end - base == args.ram * 1024 * 1024 and frames == (end - base) // 4096
     metadata = re.search(r"\[Buddy metadata\] address (0x[0-9a-f]+), bytes (0x[0-9a-f]+)", log)
-    assert metadata and int(metadata[1], 16) % 8 == 0, path
-    assert int(metadata[2], 16) == frames * 32, path  # RV64 struct page layout.
+    assert metadata, path
+    metadata_base, metadata_bytes = (int(value, 16) for value in metadata.groups())
+    metadata_span = (metadata_bytes + 4095) // 4096 * 4096
+    assert metadata_base % 4096 == 0 and metadata_bytes == frames * 32, path
+    assert base <= metadata_base and metadata_base + metadata_span <= end, path
+    assert (metadata_base, metadata_span) in reserved, path
     if args.upload:
         assert "[Loader] allocator deferred" in log and "Boot magic validated." in log
         assert "Payload returned unexpectedly" not in log
-    print(f"{mode}, {args.ram} MiB: reservations, allocation and shell PASS")
+    print(f"{mode}, {args.ram} MiB: startup, reservations, allocation and shell PASS")
     print(f"Log: {path}")
 
 

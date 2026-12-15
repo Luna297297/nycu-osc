@@ -21,4 +21,8 @@ void memory_dump_reserved(void);
 
 const struct memory_range *memory_get_reserved_ranges(size_t *count);
 
+int startup_init(uintptr_t base, size_t size);
+void *startup_alloc(size_t size);
+void startup_finish(void);
+
 #endif

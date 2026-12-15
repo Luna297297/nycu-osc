@@ -6,7 +6,6 @@
 #include "uart.h"
 
 #define MAX_ORDER    10
-#define MAX_FRAMES   ((2UL << 30) / PAGE_SIZE)
 
 struct page {
     int order;
@@ -16,7 +15,7 @@ struct page {
     int pool_id;
 };
 
-static struct page frames[MAX_FRAMES];
+static struct page *frames;
 static uintptr_t arena_start;
 static uintptr_t arena_end;
 static size_t frame_count;
@@ -96,14 +95,13 @@ int buddy_init(uintptr_t base, size_t size) {
     arena_start = base;
     arena_end = end;
     frame_count = (end - base) / PAGE_SIZE;
-    if (frame_count > MAX_FRAMES) {
-        uart_puts("RAM exceeds frame array capacity.\n");
-        return -1;
-    }
+    if (frame_count > SIZE_MAX / sizeof(*frames)) return -1;
 
     if (base == 0 && memory_reserve(base, PAGE_SIZE) != 0) return -1;
 
     size_t metadata_size = frame_count * sizeof(*frames);
+    frames = startup_alloc(metadata_size);
+    if (frames == NULL) return -1;
 
     for (int order = 0; order <= MAX_ORDER; order++)
         free_area[order] = NULL;
@@ -138,6 +136,7 @@ int buddy_init(uintptr_t base, size_t size) {
             return -1;
     }
 
+    startup_finish();
     allocator_ready = 1;
     uart_puts("[Buddy init] RAM [");
     uart_hex((unsigned long)arena_start);
